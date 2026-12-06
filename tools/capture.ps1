@@ -1,7 +1,9 @@
 <#
 Capture Kessil AP700 traffic from the port mirror. Run it as Administrator.
 
-  powershell -ExecutionPolicy Bypass -File tools\capture.ps1 [-Name session1] [-Adapter Ethernet] [-LampIps a,b]
+  powershell -ExecutionPolicy Bypass -File tools\capture.ps1 [-Name session1] [-Adapter Ethernet] [-LampIps a,b] [-Unattended]
+
+-Unattended: no typed labels; runs until docs\captures\raw\<name>.stop exists.
 
 Uses Windows' built-in NetEventPacketCapture with the adapter in PROMISCUOUS mode.
 pktmon can't enable promiscuous mode, so it never sees mirrored traffic between the phone and the lamps.
@@ -17,7 +19,8 @@ Output in docs/captures/raw/ (gitignored):
 param(
     [string]$Name = ("capture-" + (Get-Date -Format "yyyyMMdd-HHmmss")),
     [string]$Adapter = "Ethernet",
-    [string[]]$LampIps
+    [string[]]$LampIps,
+    [switch]$Unattended
 )
 
 $ErrorActionPreference = "Stop"
@@ -50,7 +53,14 @@ Write-Host "Capturing $($LampIps -join ', ') on $Adapter (promiscuous) -> $etl" 
 Write-Host "Type a label and press Enter for each app action. Type q to stop."
 
 try {
-    while ($true) {
+    if ($Unattended) {
+        # No typed labels: run until <name>.stop appears in the output folder (e.g. created by another process).
+        $stop = Join-Path $outDir "$Name.stop"
+        Write-Host "Unattended: create $stop to stop."
+        while (-not (Test-Path $stop)) { Start-Sleep -Milliseconds 500 }
+        Remove-Item $stop
+    }
+    while (-not $Unattended) {
         $label = Read-Host "label"
         if ($label -eq "q") { break }
         $ts = Get-Date -Format "yyyy-MM-ddTHH:mm:ss.fff"
