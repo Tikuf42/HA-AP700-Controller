@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .const import DOMAIN, MODE_MANUAL, MOONLIGHT_EFFECTS, PRESET_MODES, PRESET_STOP, SCAN_INTERVAL
+from .const import DOMAIN, MODE_MANUAL, TRANSITION_RATE, MOONLIGHT_EFFECTS, PRESET_MODES, PRESET_STOP, SCAN_INTERVAL
 from .protocol import AP700Client, AP700Error, LampInfo, Status
 from .protocol import color as colormodel
 
@@ -81,37 +83,150 @@ class AP700Coordinator(DataUpdateCoordinator[AP700State]):
         self.info = info
         self.calibration = calibration
         self.color = AP700Color()
+        self.shown: colormodel.Frame | None = None  # the last color frame the lamp confirmed
+        self.faded_off = False  # HA faded the lamp to dark before powering it off
+        self._transition: asyncio.Task | None = None
 
     async def _async_update_data(self) -> AP700State:
         try:
-            return AP700State.from_status(await self.client.get_status())
+            state = AP700State.from_status(await self.client.get_status())
         except AP700Error as err:
             raise UpdateFailed(f"Could not read status from {self.client.host}: {err}") from err
+        if state.mode != MODE_MANUAL:
+            self.shown = None  # the program or an effect is showing, not our frame
+        return state
 
-    async def async_send_color(self, new: AP700Color, power_on: bool) -> None:
-        """Send a manual color (powering the lamp on first if needed), then remember it. Raises AP700Error."""
-        channels, intensity = new.frame(self.calibration)
-        _LOGGER.debug("%s: color %s -> channels %s, intensity %s", self.info.serial, new, channels, intensity)
+    # ------------------------------------------------------------------ helpers
+
+    async def _cancel_transition(self) -> None:
+        task, self._transition = self._transition, None
+        if task and not task.done():
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+
+    async def _set_frame(self, frame: colormodel.Frame) -> None:
+        await self.client.set_channels(list(frame[0]), frame[1])
+        self.shown = (list(frame[0]), frame[1])
+
+    def _current_frame(self) -> colormodel.Frame | None:
+        """What the lamp shows now, if it shows a manual color: the last frame sent, or (after a restart) the
+        remembered color at the intensity the lamp reports."""
+        d = self.data
+        if not (d and d.power and d.mode == MODE_MANUAL):
+            return None
+        if self.shown is not None:
+            return self.shown
+        return replace(self.color, percent=d.intensity).frame(self.calibration)
+
+    def _fade_frames(self, start: colormodel.Frame, start_percent: float | None, new: AP700Color,
+                     duration: float) -> list[colormodel.Frame]:
+        """Frames for a fade. A brightness-only fade follows the app's model at every step (each step is a color
+        the app could show); anything else blends the channels linearly."""
+        target = new.frame(self.calibration)
+        n = colormodel.transition_steps(start, target, duration, TRANSITION_RATE)
+        if start_percent is not None and not new.is_moonlight:  # moonlight is one fixed frame: blend to it
+            return [replace(new, percent=start_percent + (new.percent - start_percent) * i / n).frame(self.calibration)
+                    for i in range(1, n + 1)]
+        return colormodel.blend_frames(start, target, n)
+
+    def _run_frames(self, frames: list[colormodel.Frame], duration: float, power_off: bool = False) -> None:
+        """Send the frames evenly over `duration` in the background. A new command cancels it."""
+        interval = duration / len(frames)
+
+        async def run() -> None:
+            loop = asyncio.get_running_loop()
+            t0 = loop.time()
+            try:
+                for i, frame in enumerate(frames):
+                    await asyncio.sleep(max(0.0, t0 + i * interval - loop.time()))
+                    await self._set_frame(frame)
+                if power_off:
+                    await self.client.set_power(False)
+                    self.faded_off = True
+            except AP700Error as err:
+                _LOGGER.warning("%s: transition stopped, the lamp did not confirm a step: %s", self.info.serial, err)
+            await self.async_refresh()
+
+        self._transition = self.config_entry.async_create_background_task(
+            self.hass, run(), f"{DOMAIN} transition {self.info.serial}"
+        )
+
+    # ------------------------------------------------------------------ commands (all raise AP700Error)
+
+    async def async_send_color(self, new: AP700Color, power_on: bool, transition: float = 0.0) -> None:
+        """Show a manual color, powering the lamp on first if needed, optionally fading over `transition` s."""
+        await self._cancel_transition()
+        self.faded_off = False
         if power_on:
             # Power first: a color sent while the lamp is off is echoed but not kept (verified 2026-12-06).
             await self.client.set_power(True)
-        await self.client.set_channels(channels, intensity)
+            start, start_percent = (list(colormodel.ALL_ONES), 0), 0.0
+        else:
+            start = self._current_frame()
+            same_color = replace(self.color, percent=new.percent) == new
+            start_percent = float(self.data.intensity) if (start and same_color and self.data) else None
+            if start_percent is not None and self.color.is_moonlight:
+                start_percent = None
+        _LOGGER.debug("%s: color %s, transition %s s", self.info.serial, new, transition)
+
+        if transition > 0 and start is not None:
+            frames = self._fade_frames(start, start_percent, new, transition)
+            self.color = new
+            await self._set_frame(frames[0])
+            if len(frames) > 1:
+                self._run_frames(frames[1:], transition * (len(frames) - 1) / len(frames))
+            await self.async_refresh()
+            return
+
+        frame = new.frame(self.calibration)
+        await self._set_frame(frame)
         if self.data and self.data.mode in PRESET_MODES and not power_on:
             # An effect was running. If the color didn't end it, stop the effect and send the color again.
             if (await self.client.get_status()).raw[1] != MODE_MANUAL:
                 await self.client.run_preset(PRESET_STOP)
-                await self.client.set_channels(channels, intensity)
+                await self._set_frame(frame)
         self.color = new
         await self.async_refresh()  # read the status back now, so HA shows the lamp's own confirmation
 
+    async def async_power_on(self, transition: float = 0.0) -> None:
+        """Plain turn on. After a fade-out the lamp would come back dark, so bring back the color instead."""
+        if self.faded_off:
+            await self.async_send_color(self.color, power_on=True, transition=transition)
+            return
+        await self._cancel_transition()
+        await self.client.set_power(True)
+        await self.async_refresh()
+
+    async def async_power_off(self, transition: float = 0.0) -> None:
+        await self._cancel_transition()
+        start = self._current_frame()
+        if transition > 0 and start is not None:
+            if self.color.is_moonlight:  # moonlight has no brightness of its own: blend to dark
+                dark: colormodel.Frame = (list(colormodel.ALL_ONES), 0)
+                n = colormodel.transition_steps(start, dark, transition, TRANSITION_RATE)
+                frames = colormodel.blend_frames(start, dark, n)
+            else:
+                frames = self._fade_frames(start, float(self.data.intensity), replace(self.color, percent=0), transition)
+            self._run_frames(frames, transition, power_off=True)
+            return
+        await self.client.set_power(False)
+        await self.async_refresh()
+
     async def async_run_preset(self, code: int, power_on: bool) -> None:
         """Start one of the lamp's effects (Storm, ...). The last manual color is kept for when it stops."""
+        await self._cancel_transition()
         if power_on:
             await self.client.set_power(True)
         await self.client.run_preset(code)
         await self.async_refresh()
 
     async def async_stop_preset(self) -> None:
-        """Stop an effect and go back to the last manual color, as the plan for Stage 3 specifies."""
+        """Stop an effect and go back to the last manual color."""
+        await self._cancel_transition()
         await self.client.run_preset(PRESET_STOP)
         await self.async_send_color(self.color, power_on=False)
+
+    async def async_shutdown(self) -> None:
+        await self._cancel_transition()
+        await super().async_shutdown()

@@ -1,4 +1,5 @@
-"""Light entity: power, color (HA hue = the app's wheel angle) and brightness (the app's intensity slider)."""
+"""Light entity: power, color (HA hue = the app's wheel angle), brightness (the app's intensity slider), effects
+and transitions."""
 
 from __future__ import annotations
 
@@ -9,6 +10,7 @@ from homeassistant.components.light import (
     ATTR_BRIGHTNESS,
     ATTR_EFFECT,
     ATTR_HS_COLOR,
+    ATTR_TRANSITION,
     EFFECT_OFF,
     ColorMode,
     LightEntity,
@@ -36,7 +38,7 @@ class AP700Light(AP700Entity, LightEntity, RestoreEntity):
     _attr_name = None  # the device's main entity
     _attr_color_mode = ColorMode.HS
     _attr_supported_color_modes = {ColorMode.HS}
-    _attr_supported_features = LightEntityFeature.EFFECT
+    _attr_supported_features = LightEntityFeature.EFFECT | LightEntityFeature.TRANSITION
     _attr_effect_list = [EFFECT_OFF, *MOONLIGHT_EFFECTS, *PRESET_EFFECTS, *colormodel.NAMED_COLORS]
 
     def __init__(self, coordinator: AP700Coordinator) -> None:
@@ -94,11 +96,11 @@ class AP700Light(AP700Entity, LightEntity, RestoreEntity):
     async def async_turn_on(self, **kwargs: Any) -> None:
         d = self.coordinator.data
         is_off = not (d and d.power)
+        transition = float(kwargs.get(ATTR_TRANSITION) or 0)
         if not any(k in kwargs for k in (ATTR_HS_COLOR, ATTR_BRIGHTNESS, ATTR_EFFECT)):
-            # Plain "turn on": power only, so the lamp resumes its own program, as with the app's power button.
+            # Plain "turn on": power only, so the lamp resumes what it showed, as with the app's power button.
             if is_off:
-                await self._call(self.coordinator.client.set_power(True), "power on")
-                await self.coordinator.async_refresh()
+                await self._call(self.coordinator.async_power_on(transition), "power on")
             return
 
         effect = kwargs.get(ATTR_EFFECT)
@@ -128,11 +130,11 @@ class AP700Light(AP700Entity, LightEntity, RestoreEntity):
             new.percent = colormodel.percent_from_brightness(kwargs[ATTR_BRIGHTNESS])
         elif d and d.power and d.intensity and d.mode == MODE_MANUAL and not self.coordinator.color.is_moonlight:
             new.percent = d.intensity  # color change only: keep the brightness the lamp shows now
-        await self._call(self.coordinator.async_send_color(new, power_on=is_off), "the color")
+        await self._call(self.coordinator.async_send_color(new, power_on=is_off, transition=transition), "the color")
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        await self._call(self.coordinator.client.set_power(False), "power off")
-        await self.coordinator.async_refresh()
+        transition = float(kwargs.get(ATTR_TRANSITION) or 0)
+        await self._call(self.coordinator.async_power_off(transition), "power off")
 
     async def _call(self, aw, what: str) -> None:
         try:

@@ -3,8 +3,8 @@
 Local control of **Kessil AP700** reef lights from Home Assistant, over the lamp's own TCP protocol.
 No cloud, no Kessil app, and no extra hardware.
 
-> **Status: early development.** On/off, status, color, brightness, moonlight and the built-in effects are in
-> place. Smooth transitions come next. See the roadmap below.
+> **Status: early development.** On/off, status, color, brightness, moonlight, the built-in effects and smooth
+> transitions are in place. See the roadmap below.
 
 ## Features
 - Setup in the UI: add a lamp by its IP address. The lamp's serial number identifies it, so re-adding the
@@ -16,6 +16,9 @@ No cloud, no Kessil app, and no extra hardware.
   - **Effects:** Moonlight Blue and Moonlight Red (the app's moonlight buttons), the lamp's Storm, Cloud, Aurora
     and Rainbow, and the app's named colors (Sky Blue, Ocean Blue 1–7, Deep Ocean Blue, Indigo, Purple, Red, …).
     Setting the effect to "off" stops a running effect and goes back to the last color.
+  - **Transitions** (`transition:`) for brightness, color, moonlight and turning off, at up to 8 steps per second,
+    each confirmed by the lamp. A new command stops a running fade. After a fade to off, a plain "turn on" brings
+    the color back.
   - Plain "turn on" just powers the lamp on, so it resumes its own program, like the app's power button.
 - **Red / Green override** numbers: the app's R/G sliders, +0 to +100 % (0 = off). Used on the blue
   side of the wheel only, as in the app.
@@ -58,7 +61,7 @@ Notes:
 2. ~~Home Assistant integration: setup, on/off, status sensors~~
 3. ~~Color and brightness, matching the Kessil app's color wheel and each lamp's own calibration~~
 4. ~~Moonlight and the built-in effects (Storm, Cloud, Aurora, Rainbow)~~
-5. Smooth transitions (`transition:`) ← next
+5. Smooth transitions (`transition:`) ← current
 6. Lamp clock sync, and the lamp's own programs / lunar cycle
 
 ## How it works

@@ -251,3 +251,24 @@ def named_color(name: str, percent: float, cal: Calibration, red: int = 0, green
         if red > 0:
             ch[11] = int(red)
     return ch, math.ceil(p)
+
+
+# --------------------------------------------------------------------------- transitions
+
+Frame = tuple[list[int], int]  # 12 channel values + intensity byte
+
+
+def transition_steps(start: Frame, end: Frame, duration: float, rate: float) -> int:
+    """How many frames a fade needs: `rate` per second, but no more than there are distinct values to show."""
+    span = max([abs(a - b) for a, b in zip(start[0], end[0])] + [abs(start[1] - end[1])])
+    return max(1, min(round(duration * rate), span))
+
+
+def blend_frames(start: Frame, end: Frame, n: int) -> list[Frame]:
+    """n frames from just after `start` to exactly `end`, each channel and the intensity byte linear."""
+    out = []
+    for i in range(1, n + 1):
+        t = i / n
+        ch = [round(a + (b - a) * t) for a, b in zip(start[0], end[0])]
+        out.append((ch, round(start[1] + (end[1] - start[1]) * t)))
+    return out
