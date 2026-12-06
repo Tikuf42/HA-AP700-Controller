@@ -63,7 +63,7 @@ pytest
 pip install pytest-homeassistant-custom-component             # Home Assistant tests (Linux only)
 pytest -o addopts=""
 ```
-CI runs the full suite on every push. Developer tools for captures and lamp tests are in `tools/`. They read
+CI runs the full suite when the integration, tests or workflow change. Developer tools for captures and lamp tests are in `tools/`. They read
 your lamp addresses from `tools/lamps.local.json` (gitignored), so no addresses are committed.
 
 ## Disclaimer
