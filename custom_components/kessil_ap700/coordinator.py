@@ -9,7 +9,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .const import DOMAIN, SCAN_INTERVAL
+from .const import DOMAIN, MODE_MANUAL, SCAN_INTERVAL
 from .protocol import AP700Client, AP700Error, LampInfo, Status
 from .protocol import color as colormodel
 
@@ -86,8 +86,13 @@ class AP700Coordinator(DataUpdateCoordinator[AP700State]):
         """Send a manual color (powering the lamp on first if needed), then remember it. Raises AP700Error."""
         channels, intensity = new.frame(self.calibration)
         _LOGGER.debug("%s: color %s -> channels %s, intensity %s", self.info.serial, new, channels, intensity)
-        if power_on:
-            await self.client.set_power(True)
         await self.client.set_channels(channels, intensity)
+        if power_on:
+            # Color first, then power: the lamp keeps a color sent while it's off and powers up straight into it,
+            # with no flash of the previous color (verified on the lamps 2026-12-06). If it powers up into its
+            # program instead, send the color again.
+            await self.client.set_power(True)
+            if (await self.client.get_status()).raw[1] != MODE_MANUAL:
+                await self.client.set_channels(channels, intensity)
         self.color = new
         await self.async_refresh()  # read the status back now, so HA shows the lamp's own confirmation
