@@ -77,6 +77,12 @@ The firmware handles these command bytes:
 **Power off, and stopping an effect, both return the lamp to its stored program**, not to the last manual color.
 The status doesn't report channel values, so a controller must remember the color it set.
 
+The app has a setting that locks the lamp in manual mode. Without it, the lamp seems to go back to its program a few
+minutes after a manual change. With it, power off keeps mode `0x02`, and power on brings back the last manual color.
+
+**A color (0x01) sent while the lamp is off is echoed but not kept**: after power on, the lamp shows its previous
+color. To turn on with a new color, send power on first, then the color.
+
 ## Color (cmd 0x01)
 Each lamp stores 66 calibration patterns of 12 channels (cmd 0x03). The tables differ between lamps (34 of 66
 patterns differed between two units, by up to 545), so **always use the lamp's own table**.
