@@ -43,10 +43,10 @@ The firmware handles these command bytes:
 | 0x27 | Power | `01` on, `00` off | verified |
 | 0x28 | Query | → `01`. Sent by the app on start-up | meaning unknown |
 | 0x29 | Status | → 23 bytes, see below | verified |
-| 0x6D | Read clock | → binary time fields | |
+| 0x6D | Read clock | → 4 bytes: day of month, hour, minute, second (e.g. `06 11 11 27` = 6th, 17:17:39) | verified |
 | 0x6E | Set clock | `00` + ASCII `yyyyMMddHHmmss` | verified (app sends it on start-up) |
 | 0x76 | Find me | lamp blinks | |
-| 0x15 / 0x16 / 0x19 / 0x1A / 0x1B | Lunar cycle / effect points / user program points | program storage | not used here |
+| 0x15 / 0x16 / 0x19 / 0x1A / 0x1B | Program storage | see "Saving a program" below | partly decoded |
 | 0x71–0x82 | Wi-Fi setup (SSID, password, mode, scan) | | not used here |
 
 ## Status reply (0x29)
@@ -77,14 +77,28 @@ The firmware handles these command bytes:
 **Power off, and stopping an effect, both return the lamp to its stored program**, not to the last manual color.
 The status doesn't report channel values, so a controller must remember the color it set.
 
-The app has a setting that locks the lamp in manual mode. Without it, the lamp seems to go back to its program a few
-minutes after a manual change. With it, power off keeps mode `0x02`, and power on brings back the last manual color.
+### Manual / Automatic (an app setting, not a lamp setting)
+The app's **Manual / Automatic** switch sends nothing to the lamp. On **Automatic**, the app itself sends `18 07`
+(run the lamp's program) when it opens, and again **2 minutes after the last change** while it stays open
+(captured 2026-12-06: color at 17:26:07.97, `18 07` at 17:28:07.98). With the app closed, a manual color stays
+indefinitely. The lamp has no fallback timer of its own.
+
+With the app on Manual, power off kept mode `0x02` and power on brought back the last manual color. On Automatic,
+power off returned the lamp to its program (mode `0x09`).
 
 A color (0x01) sent while an effect runs ends the effect (mode `0x02`). Stopping an effect with `18 99`
 and then sending the color shows no visible step through the program.
 
 **A color (0x01) sent while the lamp is off is echoed but not kept**: after power on, the lamp shows its previous
 color. To turn on with a new color, send power on first, then the color.
+
+## Saving a program (the app's schedule)
+Captured when the app re-saves its schedule, per lamp (all writes are echoed):
+`1A 04`, then `15 04 01 02 14 1E 09 00 01 02`, then six `19` frames (one per time point), then `16 04 01 01 01 0C 00 00 00`,
+then `18 07` to start the program. A `19` frame: `04 00 06 <point 1-6> <hour> <minute> 14 0E 00`, then 24 bytes of channel
+data (two groups of six uint16, each lamp's own calibrated values), then 2 more bytes (`03 00`, `0D 00`, `4D 00`).
+Points in the capture: 09:00, 11:00, 13:00, 17:00, 19:00, 21:30 (the last one all channels 1, i.e. dark).
+The meaning of the other fields isn't known yet.
 
 ## Color (cmd 0x01)
 Each lamp stores 66 calibration patterns of 12 channels (cmd 0x03). The tables differ between lamps (34 of 66
