@@ -5,6 +5,8 @@ import json
 import pathlib
 import sys
 
+import pytest
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 # Import as top-level `protocol`, so tests keep working once the integration's __init__.py imports HA.
 sys.path.insert(0, str(ROOT / "custom_components" / "kessil_ap700"))
@@ -13,6 +15,15 @@ sys.path.insert(0, str(ROOT / "tools"))
 from protocol import frames as fr  # noqa: E402
 
 CAPTURES = ROOT / "docs" / "captures"
+
+
+@pytest.fixture(autouse=True)
+def _allow_local_sockets(request):
+    """The fake lamp listens on 127.0.0.1. Home Assistant's harness blocks sockets unless a test asks for
+    `socket_enabled` (as HA's own network tests do), so request it whenever the harness is loaded."""
+    if request.config.pluginmanager.hasplugin("homeassistant"):
+        request.getfixturevalue("socket_enabled")
+    yield
 
 
 def pytest_ignore_collect(collection_path, config):
