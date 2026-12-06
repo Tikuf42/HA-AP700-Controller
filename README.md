@@ -19,6 +19,17 @@ No cloud, no Kessil app, and no extra hardware.
   - **Transitions** (`transition:`) for brightness, color, moonlight and turning off, at up to 8 steps per second,
     each confirmed by the lamp. A new command stops a running fade. After a fade to off, a plain "turn on" brings
     the color back.
+  - **`kessil_ap700.fade`** action: the same as `light.turn_on` / `light.turn_off` with a transition, but for up to
+    24 hours (Home Assistant caps `transition` at about 1 h 49 min). For light schedules:
+    ```yaml
+    action: kessil_ap700.fade
+    target:
+      entity_id: [light.reef_kessil_ap700_right, light.reef_kessil_ap700_left]
+    data:
+      effect: Ocean Blue 3
+      brightness_pct: 30
+      duration: 14400   # 4 hours
+    ```
   - Plain "turn on" just powers the lamp on, so it resumes its own program, like the app's power button.
 - **Red / Green override** numbers: the app's R/G sliders, +0 to +100 % (0 = off). Used on the blue
   side of the wheel only, as in the app.

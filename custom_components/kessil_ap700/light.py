@@ -6,6 +6,8 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any
 
+import voluptuous as vol
+
 from homeassistant.components.light import (
     ATTR_BRIGHTNESS,
     ATTR_EFFECT,
@@ -18,6 +20,8 @@ from homeassistant.components.light import (
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import entity_platform
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
@@ -32,6 +36,26 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: AP700ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
     async_add_entities([AP700Light(entry.runtime_data)])
+    # light.turn_on caps `transition` at 6553 s; schedules need fades of hours. Same targets, any duration up to 24 h.
+    entity_platform.async_get_current_platform().async_register_entity_service(
+        SERVICE_FADE,
+        {
+            vol.Required(ATTR_DURATION): vol.All(vol.Coerce(float), vol.Range(min=0, max=MAX_FADE)),
+            vol.Optional(ATTR_EFFECT): cv.string,
+            vol.Optional(ATTR_HUE): vol.All(vol.Coerce(float), vol.Range(min=0, max=360)),
+            vol.Optional(ATTR_BRIGHTNESS_PCT): vol.All(vol.Coerce(float), vol.Range(min=0, max=100)),
+            vol.Optional(ATTR_TURN_OFF, default=False): cv.boolean,
+        },
+        "async_fade",
+    )
+
+
+SERVICE_FADE = "fade"
+ATTR_DURATION = "duration"
+ATTR_HUE = "hue"
+ATTR_BRIGHTNESS_PCT = "brightness_pct"
+ATTR_TURN_OFF = "turn_off"
+MAX_FADE = 86400.0
 
 
 class AP700Light(AP700Entity, LightEntity, RestoreEntity):
@@ -131,6 +155,23 @@ class AP700Light(AP700Entity, LightEntity, RestoreEntity):
         elif d and d.power and d.intensity and d.mode == MODE_MANUAL and not self.coordinator.color.is_moonlight:
             new.percent = d.intensity  # color change only: keep the brightness the lamp shows now
         await self._call(self.coordinator.async_send_color(new, power_on=is_off, transition=transition), "the color")
+
+    async def async_fade(self, duration: float, turn_off: bool = False, effect: str | None = None,
+                         hue: float | None = None, brightness_pct: float | None = None) -> None:
+        """kessil_ap700.fade: like light.turn_on / turn_off with a transition, but for up to 24 hours."""
+        if turn_off:
+            await self.async_turn_off(**{ATTR_TRANSITION: duration})
+            return
+        if brightness_pct == 0:
+            raise ServiceValidationError("Use turn_off: true to fade to off")
+        kwargs: dict[str, Any] = {ATTR_TRANSITION: duration}
+        if effect is not None:
+            kwargs[ATTR_EFFECT] = effect
+        if hue is not None:
+            kwargs[ATTR_HS_COLOR] = (hue, 100.0)
+        if brightness_pct is not None:
+            kwargs[ATTR_BRIGHTNESS] = round(brightness_pct * 255 / 100)
+        await self.async_turn_on(**kwargs)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         transition = float(kwargs.get(ATTR_TRANSITION) or 0)

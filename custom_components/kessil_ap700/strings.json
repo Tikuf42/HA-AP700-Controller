@@ -64,5 +64,33 @@
         "name": "Green override"
       }
     }
+  },
+  "services": {
+    "fade": {
+      "name": "Fade",
+      "description": "Fade to a color, effect or brightness, or to off, over up to 24 hours (light.turn_on's transition stops at about 1 h 49 min).",
+      "fields": {
+        "duration": {
+          "name": "Duration",
+          "description": "How long the fade takes, in seconds (up to 86400)."
+        },
+        "effect": {
+          "name": "Effect",
+          "description": "A named color (e.g. Ocean Blue 3) or Moonlight Blue / Moonlight Red."
+        },
+        "hue": {
+          "name": "Hue",
+          "description": "The app's color-wheel angle, 0-360 (instead of an effect)."
+        },
+        "brightness_pct": {
+          "name": "Brightness",
+          "description": "Brightness in percent, 1-100."
+        },
+        "turn_off": {
+          "name": "Turn off",
+          "description": "Fade to dark, then turn the lamp off."
+        }
+      }
+    }
   }
 }
