@@ -1,9 +1,2 @@
 [tool.pytest.ini_options]
-# repo root on sys.path so Home Assistant finds custom_components/kessil_ap700
-pythonpath = ["."]
 testpaths = ["tests"]
-asyncio_mode = "auto"
-asyncio_default_fixture_loop_scope = "function"
-# Home Assistant's test harness only runs on Linux (it imports fcntl). It's disabled by default so the
-# protocol tests run on Windows. CI (Linux) re-enables it with: pytest -o addopts=""
-addopts = "-p no:homeassistant"

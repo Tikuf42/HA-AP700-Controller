@@ -58,12 +58,11 @@ The color model reproduces every color frame captured from the Kessil iOS app.
 
 ## Development
 ```
-python -m venv .venv && .venv/Scripts/pip install pytest      # protocol + color tests (any OS)
+python -m venv .venv && .venv/Scripts/pip install pytest
 pytest
-pip install pytest-homeassistant-custom-component             # Home Assistant tests (Linux only)
-pytest -o addopts=""
 ```
-CI runs the full suite when the integration, tests or workflow change. Developer tools for captures and lamp tests are in `tools/`. They read
+The tests check frame building and the color model against frames captured from real lamps and the iOS app.
+Lamp behaviour is tested on real lamps. Developer tools for captures and lamp tests are in `tools/`. They read
 your lamp addresses from `tools/lamps.local.json` (gitignored), so no addresses are committed.
 
 ## Disclaimer

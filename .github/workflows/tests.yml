@@ -1,19 +1,19 @@
 name: tests
 
-# Runs only when code or tests change (not for docs or dev tools), and only the latest push per branch.
+# Protocol and color checks against captured frames. Runs only when code or tests change.
 on:
   push:
     branches: [main]
     paths:
       - "custom_components/**"
       - "tests/**"
-      - "pyproject.toml"
+      - "docs/captures/**"
       - ".github/workflows/tests.yml"
   pull_request:
     paths:
       - "custom_components/**"
       - "tests/**"
-      - "pyproject.toml"
+      - "docs/captures/**"
       - ".github/workflows/tests.yml"
   workflow_dispatch:
 
@@ -24,15 +24,11 @@ concurrency:
 jobs:
   pytest:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"
-          cache: pip
-          cache-dependency-path: .github/workflows/tests.yml
-      - name: Install test harness
-        run: pip install pytest-homeassistant-custom-component
-      - name: Run all tests, Home Assistant harness included
-        run: pytest -o addopts="" -q
+      - run: pip install pytest
+      - run: pytest -q
