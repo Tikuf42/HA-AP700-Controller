@@ -5,11 +5,13 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+from datetime import datetime
 from dataclasses import dataclass, field, replace
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, MODE_MANUAL, TRANSITION_RATE, MOONLIGHT_EFFECTS, PRESET_MODES, PRESET_STOP, SCAN_INTERVAL
 from .protocol import AP700Client, AP700Error, LampInfo, Status
@@ -226,6 +228,15 @@ class AP700Coordinator(DataUpdateCoordinator[AP700State]):
         await self._cancel_transition()
         await self.client.run_preset(PRESET_STOP)
         await self.async_send_color(self.color, power_on=False)
+
+    async def async_sync_clock(self, _now: datetime | None = None) -> None:
+        """Set the lamp's clock to HA's local time (the lamp's own program runs on it). Logs instead of raising."""
+        try:
+            await self.client.set_clock(dt_util.now().replace(tzinfo=None))
+        except AP700Error as err:
+            _LOGGER.warning("%s: could not set the lamp's clock: %s", self.info.serial, err)
+        else:
+            _LOGGER.debug("%s: clock set", self.info.serial)
 
     async def async_shutdown(self) -> None:
         await self._cancel_transition()

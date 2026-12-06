@@ -7,6 +7,7 @@ import logging
 from homeassistant.const import CONF_HOST, CONF_PORT, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.storage import Store
 
 from .const import DEFAULT_PORT, DOMAIN
@@ -55,6 +56,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: AP700ConfigEntry) -> boo
     coordinator = AP700Coordinator(hass, entry, client, info, cal)
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
+    # Keep the lamp's clock right (the app normally does this when it opens): now, and daily at 03:00.
+    await coordinator.async_sync_clock()
+    entry.async_on_unload(async_track_time_change(hass, coordinator.async_sync_clock, hour=3, minute=0, second=0))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 

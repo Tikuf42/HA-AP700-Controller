@@ -13,8 +13,8 @@ No cloud, no Kessil app, and no extra hardware.
   Kessil iOS app does it:
   - **Hue = the app's color-wheel angle** (0° right, counter-clockwise, as in the app). Saturation is ignored.
   - **Brightness = the app's intensity slider.**
-  - **Effects:** Moonlight Blue and Moonlight Red (the app's moonlight buttons), the lamp's Storm, Cloud, Aurora
-    and Rainbow, and the app's named colors (Sky Blue, Ocean Blue 1–7, Deep Ocean Blue, Indigo, Purple, Red, …).
+  - **Effects:** Moonlight Blue and Moonlight Red (the app's moonlight buttons), **Program** (the lamp's own stored
+    schedule), the lamp's Storm, Cloud, Aurora and Rainbow, and the app's named colors (Sky Blue, Ocean Blue 1–7, Deep Ocean Blue, Indigo, Purple, Red, …).
     Setting the effect to "off" stops a running effect and goes back to the last color.
   - **Transitions** (`transition:`) for brightness, color, moonlight and turning off, at up to 8 steps per second,
     each confirmed by the lamp. A new command stops a running fade. After a fade to off, a plain "turn on" brings
@@ -26,6 +26,8 @@ No cloud, no Kessil app, and no extra hardware.
   (Storm, …). This shows when the Kessil app or the lamp's schedule has taken over.
 - **Intensity** sensor: the intensity the lamp is currently using.
 - **Find me** button, which makes the lamp blink.
+- **Sync clock** button. The lamp's clock is also set when Home Assistant starts and daily at 03:00 (the lamp's
+  own program runs on it).
 - **Reload calibration** button (disabled by default). The calibration is read once and cached.
 - Commands are confirmed by the lamp (each write is echoed back) and retried when the lamp is busy, e.g. while
   the Kessil app is connected.
@@ -53,16 +55,18 @@ Repeat for each lamp. To control several lamps together, create a light group in
 Notes:
 - The lamp serves one connection at a time. If the Kessil app is open and connected, Home Assistant's commands
   may need a moment (the integration retries automatically).
-- Turning a lamp off and on, or stopping an effect, makes the lamp return to its own stored program. The
-  **Mode** sensor shows this.
+- The app's **Manual / Automatic** switch is an app setting. On Automatic, the app restarts the lamp's program
+  when it opens and 2 minutes after any change, while it stays open. If Home Assistant runs your schedule, set the
+  app to Manual (or keep it closed).
+- The **Mode** sensor shows when the lamp's program or an effect has taken over.
 
 ## Roadmap
 1. ~~Protocol library, color model, transport~~
 2. ~~Home Assistant integration: setup, on/off, status sensors~~
 3. ~~Color and brightness, matching the Kessil app's color wheel and each lamp's own calibration~~
 4. ~~Moonlight and the built-in effects (Storm, Cloud, Aurora, Rainbow)~~
-5. Smooth transitions (`transition:`) ← current
-6. Lamp clock sync, and the lamp's own programs / lunar cycle
+5. ~~Smooth transitions (`transition:`)~~
+6. Lamp clock sync and the lamp's own program ← current (writing programs to the lamp: not planned yet)
 
 ## How it works
 The protocol, status layout and color model are documented in [docs/PROTOCOL.md](docs/PROTOCOL.md). They were

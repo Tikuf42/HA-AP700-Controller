@@ -1,4 +1,4 @@
-"""Buttons: find me (the lamp blinks, cmd 0x76) and reload the lamp's calibration (cmd 0x03)."""
+"""Buttons: find me (the lamp blinks, cmd 0x76), sync the lamp's clock (0x6E) and reload its calibration (0x03)."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from .coordinator import AP700ConfigEntry, AP700Coordinator
 from .entity import AP700Entity
@@ -17,7 +18,7 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: AP700ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
     c = entry.runtime_data
-    async_add_entities([AP700FindMeButton(c), AP700ReloadCalibrationButton(c)])
+    async_add_entities([AP700FindMeButton(c), AP700SyncClockButton(c), AP700ReloadCalibrationButton(c)])
 
 
 class AP700FindMeButton(AP700Entity, ButtonEntity):
@@ -33,6 +34,20 @@ class AP700FindMeButton(AP700Entity, ButtonEntity):
             await self.coordinator.client.find_me()
         except AP700Error as err:
             raise HomeAssistantError(f"Kessil AP700 did not confirm find-me: {err}") from err
+
+
+class AP700SyncClockButton(AP700Entity, ButtonEntity):
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_translation_key = "sync_clock"
+
+    def __init__(self, coordinator: AP700Coordinator) -> None:
+        super().__init__(coordinator, "sync_clock")
+
+    async def async_press(self) -> None:
+        try:
+            await self.coordinator.client.set_clock(dt_util.now().replace(tzinfo=None))
+        except AP700Error as err:
+            raise HomeAssistantError(f"Kessil AP700 did not confirm the clock: {err}") from err
 
 
 class AP700ReloadCalibrationButton(AP700Entity, ButtonEntity):

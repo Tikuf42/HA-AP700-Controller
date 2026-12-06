@@ -35,6 +35,9 @@
       },
       "reload_calibration": {
         "name": "Reload calibration"
+      },
+      "sync_clock": {
+        "name": "Sync clock"
       }
     },
     "sensor": {

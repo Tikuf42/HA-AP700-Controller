@@ -27,8 +27,9 @@ def mode_name(mode: int) -> str:
 
 
 # Lamp effects started with cmd 0x18 <code> (codes from the app capture), and the status mode each one shows.
-PRESET_EFFECTS: dict[str, int] = {"Storm": 30, "Rainbow": 31, "Aurora": 32, "Cloud": 33}
-PRESET_MODES: dict[int, str] = {0x0B: "Storm", 0x0C: "Rainbow", 0x0D: "Aurora", 0x0E: "Cloud"}
+# "Program" (code 7) starts the lamp's own stored schedule, as the app does on Automatic.
+PRESET_EFFECTS: dict[str, int] = {"Program": 7, "Storm": 30, "Rainbow": 31, "Aurora": 32, "Cloud": 33}
+PRESET_MODES: dict[int, str] = {0x09: "Program", 0x0B: "Storm", 0x0C: "Rainbow", 0x0D: "Aurora", 0x0E: "Cloud"}
 PRESET_STOP = 99
 
 # The app's moonlight buttons: a fixed calibration row at intensity byte 0 (see protocol.color.ios_moonlight).
