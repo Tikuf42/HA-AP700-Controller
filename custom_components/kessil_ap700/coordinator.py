@@ -13,7 +13,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN, MODE_MANUAL, TRANSITION_RATE, MOONLIGHT_EFFECTS, PRESET_MODES, PRESET_STOP, SCAN_INTERVAL
+from .const import DOMAIN, MODE_MANUAL, MODE_PROGRAM, TRANSITION_RATE, MOONLIGHT_EFFECTS, PRESET_MODES, PRESET_STOP, SCAN_INTERVAL
 from .protocol import AP700Client, AP700Error, LampInfo, Status
 from .protocol import color as colormodel
 
@@ -26,14 +26,17 @@ class AP700State:
 
     power: bool
     mode: int  # byte 1: 0x02 manual, 0x09 program, 0x0B.. effects
-    intensity: int  # byte 3: intensity currently in use (percent)
-    manual_intensity: int  # byte 5: intensity of the last manual 0x01 frame
+    intensity: int  # intensity currently in use, percent (from byte 3)
+    manual_intensity: int  # byte 5: intensity of the last manual 0x01 frame (percent)
     raw: bytes
 
     @classmethod
     def from_status(cls, st: Status) -> AP700State:
         r = st.raw
-        return cls(power=st.power, mode=r[1], intensity=r[3], manual_intensity=r[5], raw=r)
+        # Byte 3 is a percent for manual colors, but 0-255 while the lamp's program runs: program points store
+        # their level as percent * 2.55 (captured 2026-12-06: 30 % is stored as 77, 5 % as 13, 1 % as 3).
+        level = round(r[3] * 100 / 255) if r[1] == MODE_PROGRAM else r[3]
+        return cls(power=st.power, mode=r[1], intensity=level, manual_intensity=r[5], raw=r)
 
 
 @dataclass

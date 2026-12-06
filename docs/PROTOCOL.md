@@ -57,7 +57,7 @@ The firmware handles these command bytes:
 | 0 | **power**: 1 on, 0 off |
 | 1 | **mode**: `0x02` manual color (after 0x01), `0x09` the lamp's stored program, `0x0B` Storm, `0x0C` Rainbow, `0x0D` Aurora, `0x0E` Cloud |
 | 2, 4 | stored program data (constant per lamp) |
-| 3 | **intensity currently in use**: the manual value, or the program's current level |
+| 3 | **intensity currently in use**: percent for a manual color; while the program runs (mode `0x09`) its current level on a **0–255** scale (program points store percent × 2.55) |
 | 5 | intensity of the **last manual** 0x01 frame |
 | 7–8 | `00 01` in every reading so far |
 | 9–12 | `00` in every reading so far |
@@ -66,13 +66,13 @@ The firmware handles these command bytes:
 
 | action in the app | power | mode | b3 | b5 |
 |---|---|---|---|---|
-| lamp program running | 1 | 0x09 | 77 | 0 |
+| lamp program running | 1 | 0x09 | 77 (= 30 %) | 0 |
 | blue at 50 % | 1 | 0x02 | 50 | 50 |
 | brightness 80 % | 1 | 0x02 | 80 | 80 |
 | Storm | 1 | 0x0B | 80 | 80 |
-| stop effect | 1 | 0x09 | 77 | 80 |
+| stop effect | 1 | 0x09 | 77 (= 30 %) | 80 |
 | moonlight blue | 1 | 0x02 | 0 | 0 |
-| power off | 0 | 0x09 | 77 | 0 |
+| power off | 0 | 0x09 | 77 (= 30 %) | 0 |
 
 **Power off, and stopping an effect, both return the lamp to its stored program**, not to the last manual color.
 The status doesn't report channel values, so a controller must remember the color it set.
@@ -97,7 +97,10 @@ Captured when the app re-saves its schedule, per lamp (all writes are echoed):
 `1A 04`, then `15 04 01 02 14 1E 09 00 01 02`, then six `19` frames (one per time point), then `16 04 01 01 01 0C 00 00 00`,
 then `18 07` to start the program. A `19` frame: `04 00 06 <point 1-6> <hour> <minute> 14 0E 00`, then 24 bytes of channel
 data (two groups of six uint16, each lamp's own calibrated values), then 2 more bytes (`03 00`, `0D 00`, `4D 00`).
-Points in the capture: 09:00, 11:00, 13:00, 17:00, 19:00, 21:30 (the last one all channels 1, i.e. dark).
+The 24 channel bytes are the app's color at the point's slider position, and the byte after them is the point's level
+as percent × 2.55 (0–255). The lamp ramps linearly between points. Decoded example (both lamps):
+09:00 Deep Ocean Blue 1 %, 11:00 Deep Ocean Blue 5 %, 13:00 Ocean Blue 2 30 %, 17:00 Ocean Blue 3 30 %,
+19:00 Deep Ocean Blue 1 %, 21:30 dark (all channels 1).
 The meaning of the other fields isn't known yet.
 
 ## Color (cmd 0x01)
