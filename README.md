@@ -57,8 +57,8 @@ Notes:
 1. ~~Protocol library, color model, transport~~
 2. ~~Home Assistant integration: setup, on/off, status sensors~~
 3. ~~Color and brightness, matching the Kessil app's color wheel and each lamp's own calibration~~
-4. Moonlight and the built-in effects (Storm, Cloud, Aurora, Rainbow) ← current
-5. Smooth transitions (`transition:`)
+4. ~~Moonlight and the built-in effects (Storm, Cloud, Aurora, Rainbow)~~
+5. Smooth transitions (`transition:`) ← next
 6. Lamp clock sync, and the lamp's own programs / lunar cycle
 
 ## How it works

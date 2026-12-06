@@ -38,7 +38,7 @@ The firmware handles these command bytes:
 | 0x09 | Serial number | → ASCII, e.g. `KD…` | verified |
 | 0x0F | Store 3 bytes | 3 args, reported back in status bytes 14–16 | meaning unknown |
 | 0x10 | (intensity, color) | **no-op**: acknowledged, but the firmware ignores it | verified |
-| 0x18 | Run preset / program | code: 30 Storm, 31 Rainbow, 32 Aurora, 33 Cloud, 99 stop effect, 100 "effects screen", 7 lamp program (as sent by the app) | verified (codes as seen) |
+| 0x18 | Run preset / program | code: 30 Storm, 31 Rainbow, 32 Aurora, 33 Cloud, 99 stop effect, 100 "effects screen", 7 lamp program (as sent by the app) | verified on the lamps |
 | 0x20 | Model | → ASCII `AP700` | verified |
 | 0x27 | Power | `01` on, `00` off | verified |
 | 0x28 | Query | → `01`. Sent by the app on start-up | meaning unknown |
@@ -55,7 +55,7 @@ The firmware handles these command bytes:
 | byte | meaning |
 |---|---|
 | 0 | **power**: 1 on, 0 off |
-| 1 | **mode**: `0x02` manual color (after 0x01), `0x09` the lamp's stored program, `0x0B` Storm. Probably `0x0C` Rainbow, `0x0D` Aurora, `0x0E` Cloud (not verified) |
+| 1 | **mode**: `0x02` manual color (after 0x01), `0x09` the lamp's stored program, `0x0B` Storm, `0x0C` Rainbow, `0x0D` Aurora, `0x0E` Cloud |
 | 2, 4 | stored program data (constant per lamp) |
 | 3 | **intensity currently in use**: the manual value, or the program's current level |
 | 5 | intensity of the **last manual** 0x01 frame |
@@ -79,6 +79,9 @@ The status doesn't report channel values, so a controller must remember the colo
 
 The app has a setting that locks the lamp in manual mode. Without it, the lamp seems to go back to its program a few
 minutes after a manual change. With it, power off keeps mode `0x02`, and power on brings back the last manual color.
+
+A color (0x01) sent while an effect runs ends the effect (mode `0x02`). Stopping an effect with `18 99`
+and then sending the color shows no visible step through the program.
 
 **A color (0x01) sent while the lamp is off is echoed but not kept**: after power on, the lamp shows its previous
 color. To turn on with a new color, send power on first, then the color.
