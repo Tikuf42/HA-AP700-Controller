@@ -1,0 +1,116 @@
+# Kessil AP700 local protocol
+
+Documented for interoperability from packet captures of the official Kessil app driving real lamps, tests on
+the lamps themselves, and the lamp firmware's command table. Firmware **V420**, model string `AP700`.
+Unconfirmed points are marked as such.
+
+## Transport
+- Plain TCP on port **8899**, no authentication and no encryption. The Wi-Fi module is a serial-to-Wi-Fi bridge.
+- **No discovery protocol.** The app finds lamps by connecting to every address in the subnet and asking for the
+  serial number. Give each lamp a fixed address (DHCP reservation).
+- Several commands can share one connection. The app does this, e.g. when it starts up.
+- **The lamp serves one client at a time.** While the app holds a connection, other clients can get a connect
+  timeout or refusal. Retry with backoff.
+- The lamp can't keep up with a fast stream. While a slider is dragged, the app sends up to ~70 frames/s per lamp
+  and about 40 % of the echoes never arrive. Space frames out.
+
+## Frame
+```
+A9 | LEN | 01 00 CMD [args...] | CHK | 5C
+LEN = len(01 00 CMD args) + 1
+CHK = (256 - (LEN + sum(01 00 CMD args))) & 0xFF
+```
+Example, power on: `A9 05 01 00 27 01 D2 5C`.
+Replies use the same framing. A reply can arrive as several frames in one TCP segment, and the lamp sometimes
+sends the same reply twice, so split the stream on frame boundaries.
+
+**Writes are acknowledged by an exact echo of the frame.** Queries are answered with a frame carrying the same command byte.
+
+## Commands
+The firmware handles these command bytes:
+`01 02 03 05 08 09 0A 0F 10 15 16 17 18 19 1A 1B 20 22 27 28 29 30 31 32 6D 6E 71 72 75 76 78 79 7B 7C 7D 7E 82`.
+
+| CMD | Name | Args / reply | Status |
+|---|---|---|---|
+| 0x01 | Set all channels | 12 × uint16 LE channel values (0–4095), 5 × `00`, intensity byte | verified |
+| 0x03 | Read calibration pattern | pattern 1–66 → reply: pattern, 12 × uint16 LE | verified |
+| 0x08 | Firmware version | → ASCII, e.g. `V420` | verified |
+| 0x09 | Serial number | → ASCII, e.g. `KD…` | verified |
+| 0x0F | Store 3 bytes | 3 args, reported back in status bytes 14–16 | meaning unknown |
+| 0x10 | (intensity, color) | **no-op**: acknowledged, but the firmware ignores it | verified |
+| 0x18 | Run preset / program | code: 30 Storm, 31 Rainbow, 32 Aurora, 33 Cloud, 99 stop effect, 100 "effects screen", 7 lamp program (as sent by the app) | verified (codes as seen) |
+| 0x20 | Model | → ASCII `AP700` | verified |
+| 0x27 | Power | `01` on, `00` off | verified |
+| 0x28 | Query | → `01`. Sent by the app on start-up | meaning unknown |
+| 0x29 | Status | → 23 bytes, see below | verified |
+| 0x6D | Read clock | → binary time fields | |
+| 0x6E | Set clock | `00` + ASCII `yyyyMMddHHmmss` | verified (app sends it on start-up) |
+| 0x76 | Find me | lamp blinks | |
+| 0x15 / 0x16 / 0x19 / 0x1A / 0x1B | Lunar cycle / effect points / user program points | program storage | not used here |
+| 0x71–0x82 | Wi-Fi setup (SSID, password, mode, scan) | | not used here |
+
+## Status reply (0x29)
+23 payload bytes. Verified on two lamps by reading the status after actions in the app:
+
+| byte | meaning |
+|---|---|
+| 0 | **power**: 1 on, 0 off |
+| 1 | **mode**: `0x02` manual color (after 0x01), `0x09` the lamp's stored program, `0x0B` Storm. Probably `0x0C` Rainbow, `0x0D` Aurora, `0x0E` Cloud (not verified) |
+| 2, 4 | stored program data (constant per lamp) |
+| 3 | **intensity currently in use**: the manual value, or the program's current level |
+| 5 | intensity of the **last manual** 0x01 frame |
+| 7–8 | `00 01` in every reading so far |
+| 9–12 | `00` in every reading so far |
+| 14–16 | the three bytes stored by 0x0F |
+| 6, 13, 17–22 | always `00` |
+
+| action in the app | power | mode | b3 | b5 |
+|---|---|---|---|---|
+| lamp program running | 1 | 0x09 | 77 | 0 |
+| blue at 50 % | 1 | 0x02 | 50 | 50 |
+| brightness 80 % | 1 | 0x02 | 80 | 80 |
+| Storm | 1 | 0x0B | 80 | 80 |
+| stop effect | 1 | 0x09 | 77 | 80 |
+| moonlight blue | 1 | 0x02 | 0 | 0 |
+| power off | 0 | 0x09 | 77 | 0 |
+
+**Power off, and stopping an effect, both return the lamp to its stored program**, not to the last manual color.
+The status doesn't report channel values, so a controller must remember the color it set.
+
+## Color (cmd 0x01)
+Each lamp stores 66 calibration patterns of 12 channels (cmd 0x03). The tables differ between lamps (34 of 66
+patterns differed between two units, by up to 545), so **always use the lamp's own table**.
+
+The app's color wheel is split into named bands, each with high / mid / low calibration patterns
+(`custom_components/kessil_ap700/protocol/color.py`). The model below reproduces **all 8,473 color frames**
+captured from the iOS app (`tests/test_color_ios.py`):
+
+- **Intensity byte** = the slider percentage (0–100), rounded up.
+- Band value `V(band, p)` = trunc(lerp(low, mid, p/50)) for p < 50 %, else trunc(lerp(mid, high, (p − 50)/50)).
+  The slider position p is continuous.
+- **Blue side (90° < angle < 270°):** channels = `V(band)`. Every angle within a band gives the same color.
+  Red/green overrides replace channels 11/5.
+- **Warm side:** channels = trunc(lerp(V(band), V(neighbour), r)), blending linearly between neighbouring bands.
+  The angle→r mapping can't be seen in captures, so linear is assumed.
+- **0 %:** all channels 1.
+- **Moonlight:** the low pattern of Mood Blue (pattern 33) or Moon Red (pattern 30), intensity byte 0.
+- During fast drags, the app's intensity byte can lag the channels by a few steps.
+
+Checked by eye against the app on real lamps: Ocean Blue 3 at 50 %, Deep Ocean Blue at 80 %, Sky Blue at 30 % and
+pure red all matched. The moonlight frames are byte-identical to the app's.
+
+The app wraps some buttons in extra commands: opening the effects screen sends `18 100` (and re-sends the stored
+group color), and it starts the lamp program with `18 07` at times. Those extra commands cause visible changes
+that aren't part of the color itself.
+
+## Captures in this repo
+`docs/captures/` holds anonymised fixtures: lamp addresses are `192.0.2.12` / `192.0.2.13`, the phone is
+`192.0.2.50`, and the serials are `KD00000001` / `KD00000002`.
+- `matrix1.frames.jsonl`: test matrix from the iOS app (power, wheel and slider sweeps, overrides, moonlight, effects)
+- `verify3.frames.jsonl`: app start-up and a power tap
+- `moonlight.frames.jsonl`: the app's moonlight buttons
+- `calibration_*.json`: two lamps' calibration tables
+- `status_log.jsonl`: the status readings above
+
+Capture setup: a switch port mirror of the AP's uplink, with the phone on a different AP than the lamps, and the
+capture NIC in promiscuous mode (`tools/capture.ps1`, Windows NetEventPacketCapture).

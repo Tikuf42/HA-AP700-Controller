@@ -1,0 +1,42 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add a Kessil AP700",
+        "description": "Enter the lamp's IP address. Give each lamp a fixed address (DHCP reservation), because the AP700 has no discovery.",
+        "data": { "host": "IP address", "port": "Port" }
+      },
+      "reconfigure": {
+        "title": "Change the lamp's address",
+        "data": { "host": "IP address", "port": "Port" }
+      }
+    },
+    "error": {
+      "cannot_connect": "No AP700 answered at that address. Check the IP, and close the Kessil app if it's connected to the lamp.",
+      "not_ap700": "The device answered, but it doesn't report as an AP700.",
+      "unknown": "Unexpected error"
+    },
+    "abort": {
+      "already_configured": "This lamp is already set up (matched by serial number).",
+      "reconfigure_successful": "Address updated.",
+      "wrong_lamp": "That address belongs to a different lamp (serial number doesn't match)."
+    }
+  },
+  "entity": {
+    "button": { "find_me": { "name": "Find me" } },
+    "sensor": {
+      "mode": {
+        "name": "Mode",
+        "state": {
+          "manual": "Manual color",
+          "program": "Lamp program",
+          "storm": "Storm",
+          "rainbow": "Rainbow",
+          "aurora": "Aurora",
+          "cloud": "Cloud"
+        }
+      },
+      "intensity": { "name": "Intensity" }
+    }
+  }
+}

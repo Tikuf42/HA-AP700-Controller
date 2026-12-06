@@ -1,0 +1,60 @@
+# === Secret-blocking rules ===
+# Never commit credentials or secret-bearing files.
+.env
+.env.*
+*.env
+*.key
+*.pem
+*.pfx
+*.p12
+*.keystore
+*.jks
+id_rsa
+id_dsa
+id_ecdsa
+id_ed25519
+*.ppk
+credentials
+credentials.*
+*credentials*.json
+*secret*.json
+*secrets*.yml
+*secrets*.yaml
+.netrc
+.pgpass
+.htpasswd
+service-account*.json
+gcloud-*.json
+aws-credentials
+.aws/credentials
+.bw-session
+bw-session*
+# OS / tooling noise
+.DS_Store
+Thumbs.db
+# === end secret-blocking rules ===
+
+# === project ===
+# Decompiled third-party APK source: local reference only, never commit
+apk-src/
+# Raw packet captures may contain unrelated LAN traffic; commit only extracted AP700 frames
+*.etl
+*.pcap
+*.pcapng
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+# Raw capture working files (ETL, pcapng, markers); exported lamp-only frames are kept in docs/captures/
+docs/captures/raw/
+
+# Kessil firmware images: third-party binaries, local analysis only, never commit
+Kessil AP700 Firmware*/
+*.hex
+# Disassembly listings derived from the Kessil firmware: local only
+analysis/
+
+# Your own lamp addresses for the dev tools (see tools/lamps.py)
+tools/lamps.local.json
