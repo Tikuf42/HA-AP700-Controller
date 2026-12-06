@@ -19,7 +19,7 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
-from .const import MODE_MANUAL, mode_name
+from .const import MODE_MANUAL, MOONLIGHT_EFFECTS, PRESET_EFFECTS, PRESET_MODES, mode_name
 from .coordinator import AP700ConfigEntry, AP700Coordinator
 from .entity import AP700Entity
 from .protocol import AP700Error
@@ -37,7 +37,7 @@ class AP700Light(AP700Entity, LightEntity, RestoreEntity):
     _attr_color_mode = ColorMode.HS
     _attr_supported_color_modes = {ColorMode.HS}
     _attr_supported_features = LightEntityFeature.EFFECT
-    _attr_effect_list = [EFFECT_OFF, *colormodel.NAMED_COLORS]
+    _attr_effect_list = [EFFECT_OFF, *MOONLIGHT_EFFECTS, *PRESET_EFFECTS, *colormodel.NAMED_COLORS]
 
     def __init__(self, coordinator: AP700Coordinator) -> None:
         super().__init__(coordinator, "light")
@@ -53,7 +53,8 @@ class AP700Light(AP700Entity, LightEntity, RestoreEntity):
             c.hue = float(hue)
         if (pct := a.get("set_intensity")) is not None:
             c.percent = int(pct)
-        c.effect = a.get(ATTR_EFFECT) if a.get(ATTR_EFFECT) in colormodel.NAMED_COLORS else None
+        restorable = (*colormodel.NAMED_COLORS, *MOONLIGHT_EFFECTS)
+        c.effect = a.get(ATTR_EFFECT) if a.get(ATTR_EFFECT) in restorable else None
 
     @property
     def _manual(self) -> bool:
@@ -71,11 +72,15 @@ class AP700Light(AP700Entity, LightEntity, RestoreEntity):
 
     @property
     def hs_color(self) -> tuple[float, float] | None:
-        # Only known while the lamp shows the manual color HA sent (not while it runs its own program).
-        return (self.coordinator.color.hue, 100.0) if self._manual else None
+        # Only known while the lamp shows the manual color HA sent (not its program, an effect or moonlight).
+        c = self.coordinator.color
+        return (c.hue, 100.0) if self._manual and not c.is_moonlight else None
 
     @property
     def effect(self) -> str | None:
+        d = self.coordinator.data
+        if d and d.mode in PRESET_MODES:
+            return PRESET_MODES[d.mode]
         return (self.coordinator.color.effect or EFFECT_OFF) if self._manual else None
 
     @property
@@ -96,20 +101,32 @@ class AP700Light(AP700Entity, LightEntity, RestoreEntity):
                 await self.coordinator.async_refresh()
             return
 
+        effect = kwargs.get(ATTR_EFFECT)
+        if effect in PRESET_EFFECTS:
+            await self._call(self.coordinator.async_run_preset(PRESET_EFFECTS[effect], power_on=is_off), effect)
+            return
+        if effect == EFFECT_OFF and d and d.mode in PRESET_MODES and len(kwargs) == 1:
+            await self._call(self.coordinator.async_stop_preset(), "stopping the effect")
+            return
+
         new = replace(self.coordinator.color)
-        if kwargs.get(ATTR_EFFECT) == EFFECT_OFF:
+        if effect == EFFECT_OFF:
             new.effect = None  # back to the wheel angle
-        elif ATTR_EFFECT in kwargs:
-            if kwargs[ATTR_EFFECT] not in colormodel.NAMED_COLORS:
-                raise ServiceValidationError(f"Unknown color {kwargs[ATTR_EFFECT]!r}")
-            new.effect = kwargs[ATTR_EFFECT]
-            new.hue = colormodel.NAMED_COLOR_HUE[new.effect]
+        elif effect in MOONLIGHT_EFFECTS:
+            new.effect = effect
+        elif effect is not None:
+            if effect not in colormodel.NAMED_COLORS:
+                raise ServiceValidationError(f"Unknown effect {effect!r}")
+            new.effect = effect
+            new.hue = colormodel.NAMED_COLOR_HUE[effect]
         if ATTR_HS_COLOR in kwargs:
             new.hue = float(kwargs[ATTR_HS_COLOR][0]) % 360.0
             new.effect = None
+        elif ATTR_BRIGHTNESS in kwargs and new.is_moonlight and ATTR_EFFECT not in kwargs:
+            new.effect = None  # a brightness change leaves moonlight (fixed level) for the last color
         if ATTR_BRIGHTNESS in kwargs:
             new.percent = colormodel.percent_from_brightness(kwargs[ATTR_BRIGHTNESS])
-        elif d and d.power and d.intensity:
+        elif d and d.power and d.intensity and d.mode == MODE_MANUAL and not self.coordinator.color.is_moonlight:
             new.percent = d.intensity  # color change only: keep the brightness the lamp shows now
         await self._call(self.coordinator.async_send_color(new, power_on=is_off), "the color")
 

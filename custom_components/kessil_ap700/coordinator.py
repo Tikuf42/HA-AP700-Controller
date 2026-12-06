@@ -9,7 +9,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .const import DOMAIN, SCAN_INTERVAL
+from .const import DOMAIN, MODE_MANUAL, MOONLIGHT_EFFECTS, PRESET_MODES, PRESET_STOP, SCAN_INTERVAL
 from .protocol import AP700Client, AP700Error, LampInfo, Status
 from .protocol import color as colormodel
 
@@ -40,9 +40,11 @@ class AP700Color:
     percent: int = 50  # app intensity slider, 1-100
     red: int = 0  # red override (channel 11), blue side only; 0 = off
     green: int = 0  # green override (channel 5), blue side only; 0 = off
-    effect: str | None = None  # a named color, sent as its band's own patterns
+    effect: str | None = None  # a named color or a moonlight button; None = the wheel angle
 
     def frame(self, cal: colormodel.Calibration) -> tuple[list[int], int]:
+        if self.effect in MOONLIGHT_EFFECTS:
+            return colormodel.ios_moonlight(MOONLIGHT_EFFECTS[self.effect], cal)
         if self.effect:
             return colormodel.named_color(self.effect, self.percent, cal, self.red, self.green)
         return colormodel.ios_color(self.hue, self.percent, cal, self.red, self.green)
@@ -52,6 +54,10 @@ class AP700Color:
         if self.effect:
             return self.effect in colormodel.BLUE_BANDS
         return colormodel.is_blue_side(self.hue)
+
+    @property
+    def is_moonlight(self) -> bool:
+        return self.effect in MOONLIGHT_EFFECTS
 
 
 type AP700ConfigEntry = ConfigEntry[AP700Coordinator]
@@ -90,5 +96,22 @@ class AP700Coordinator(DataUpdateCoordinator[AP700State]):
             # Power first: a color sent while the lamp is off is echoed but not kept (verified 2026-12-06).
             await self.client.set_power(True)
         await self.client.set_channels(channels, intensity)
+        if self.data and self.data.mode in PRESET_MODES and not power_on:
+            # An effect was running. If the color didn't end it, stop the effect and send the color again.
+            if (await self.client.get_status()).raw[1] != MODE_MANUAL:
+                await self.client.run_preset(PRESET_STOP)
+                await self.client.set_channels(channels, intensity)
         self.color = new
         await self.async_refresh()  # read the status back now, so HA shows the lamp's own confirmation
+
+    async def async_run_preset(self, code: int, power_on: bool) -> None:
+        """Start one of the lamp's effects (Storm, ...). The last manual color is kept for when it stops."""
+        if power_on:
+            await self.client.set_power(True)
+        await self.client.run_preset(code)
+        await self.async_refresh()
+
+    async def async_stop_preset(self) -> None:
+        """Stop an effect and go back to the last manual color, as the plan for Stage 3 specifies."""
+        await self.client.run_preset(PRESET_STOP)
+        await self.async_send_color(self.color, power_on=False)
