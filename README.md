@@ -70,3 +70,6 @@ your lamp addresses from `tools/lamps.local.json` (gitignored), so no addresses 
 This is an unofficial, community project. It is not affiliated with, endorsed by or supported by Kessil.
 "Kessil" and "AP700" are trademarks of their owner. Use it at your own risk: you are responsible for your
 livestock, so test color and brightness changes carefully.
+
+## License
+[MIT](LICENSE)
