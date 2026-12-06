@@ -15,7 +15,7 @@ No cloud, no Kessil app, and no extra hardware.
   - **Brightness = the app's intensity slider.**
   - The app's named colors (Sky Blue, Ocean Blue 1–7, Deep Ocean Blue, Indigo, Purple, Red, …) as **effects**.
   - Plain "turn on" just powers the lamp on, so it resumes its own program, like the app's power button.
-- **Red / Green override** numbers: the app's R/G sliders (raw channel value 0–4095, 0 = off). Used on the blue
+- **Red / Green override** numbers: the app's R/G sliders, +0 to +100 % (0 = off). Used on the blue
   side of the wheel only, as in the app.
 - **Mode** sensor: whether the lamp is showing a manual color, running its own stored program, or an effect
   (Storm, …). This shows when the Kessil app or the lamp's schedule has taken over.
