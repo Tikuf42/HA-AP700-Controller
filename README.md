@@ -3,17 +3,25 @@
 Local control of **Kessil AP700** reef lights from Home Assistant, over the lamp's own TCP protocol.
 No cloud, no Kessil app, and no extra hardware.
 
-> **Status: early development.** Stage 1 (on/off, status, find-me) is in place. Color and brightness control
-> come next. See the roadmap below.
+> **Status: early development.** On/off, status, color and brightness are in place. Moonlight and the
+> built-in effects come next. See the roadmap below.
 
 ## Features
 - Setup in the UI: add a lamp by its IP address. The lamp's serial number identifies it, so re-adding the
   same lamp is caught, and you can change the IP later.
-- **Light** entity per lamp (on/off for now).
+- **Light** entity per lamp with color and brightness, computed from each lamp's own calibration the way the
+  Kessil iOS app does it:
+  - **Hue = the app's color-wheel angle** (0° right, counter-clockwise, as in the app). Saturation is ignored.
+  - **Brightness = the app's intensity slider.**
+  - The app's named colors (Sky Blue, Ocean Blue 1–7, Deep Ocean Blue, Indigo, Purple, Red, …) as **effects**.
+  - Plain "turn on" just powers the lamp on, so it resumes its own program, like the app's power button.
+- **Red / Green override** numbers: the app's R/G sliders (raw channel value 0–4095, 0 = off). Used on the blue
+  side of the wheel only, as in the app.
 - **Mode** sensor: whether the lamp is showing a manual color, running its own stored program, or an effect
   (Storm, …). This shows when the Kessil app or the lamp's schedule has taken over.
 - **Intensity** sensor: the intensity the lamp is currently using.
 - **Find me** button, which makes the lamp blink.
+- **Reload calibration** button (disabled by default). The calibration is read once and cached.
 - Commands are confirmed by the lamp (each write is echoed back) and retried when the lamp is busy, e.g. while
   the Kessil app is connected.
 - Diagnostics download.
@@ -45,8 +53,8 @@ Notes:
 
 ## Roadmap
 1. ~~Protocol library, color model, transport~~
-2. ~~Home Assistant integration: setup, on/off, status sensors~~ ← current
-3. Color and brightness, matching the Kessil app's color wheel and each lamp's own calibration
+2. ~~Home Assistant integration: setup, on/off, status sensors~~
+3. Color and brightness, matching the Kessil app's color wheel and each lamp's own calibration ← current
 4. Moonlight and the built-in effects (Storm, Cloud, Aurora, Rainbow)
 5. Smooth transitions (`transition:`)
 6. Lamp clock sync, and the lamp's own programs / lunar cycle

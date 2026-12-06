@@ -1,4 +1,4 @@
-"""Find-me button: the lamp blinks (cmd 0x76)."""
+"""Buttons: find me (the lamp blinks, cmd 0x76) and reload the lamp's calibration (cmd 0x03)."""
 
 from __future__ import annotations
 
@@ -16,7 +16,8 @@ from .protocol import AP700Error
 async def async_setup_entry(
     hass: HomeAssistant, entry: AP700ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
-    async_add_entities([AP700FindMeButton(entry.runtime_data)])
+    c = entry.runtime_data
+    async_add_entities([AP700FindMeButton(c), AP700ReloadCalibrationButton(c)])
 
 
 class AP700FindMeButton(AP700Entity, ButtonEntity):
@@ -32,3 +33,21 @@ class AP700FindMeButton(AP700Entity, ButtonEntity):
             await self.coordinator.client.find_me()
         except AP700Error as err:
             raise HomeAssistantError(f"Kessil AP700 did not confirm find-me: {err}") from err
+
+
+class AP700ReloadCalibrationButton(AP700Entity, ButtonEntity):
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_translation_key = "reload_calibration"
+    _attr_entity_registry_enabled_default = False  # rarely needed: the calibration is read once and cached
+
+    def __init__(self, coordinator: AP700Coordinator) -> None:
+        super().__init__(coordinator, "reload_calibration")
+
+    async def async_press(self) -> None:
+        from . import async_read_calibration  # avoid a circular import at module load
+
+        c = self.coordinator
+        try:
+            c.calibration = await async_read_calibration(self.hass, c.client, c.info.serial)
+        except AP700Error as err:
+            raise HomeAssistantError(f"Could not read the calibration: {err}") from err

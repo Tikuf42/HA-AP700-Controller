@@ -4,11 +4,17 @@
       "user": {
         "title": "Add a Kessil AP700",
         "description": "Enter the lamp's IP address. Give each lamp a fixed address (DHCP reservation), because the AP700 has no discovery.",
-        "data": { "host": "IP address", "port": "Port" }
+        "data": {
+          "host": "IP address",
+          "port": "Port"
+        }
       },
       "reconfigure": {
         "title": "Change the lamp's address",
-        "data": { "host": "IP address", "port": "Port" }
+        "data": {
+          "host": "IP address",
+          "port": "Port"
+        }
       }
     },
     "error": {
@@ -23,7 +29,14 @@
     }
   },
   "entity": {
-    "button": { "find_me": { "name": "Find me" } },
+    "button": {
+      "find_me": {
+        "name": "Find me"
+      },
+      "reload_calibration": {
+        "name": "Reload calibration"
+      }
+    },
     "sensor": {
       "mode": {
         "name": "Mode",
@@ -36,7 +49,17 @@
           "cloud": "Cloud"
         }
       },
-      "intensity": { "name": "Intensity" }
+      "intensity": {
+        "name": "Intensity"
+      }
+    },
+    "number": {
+      "red_override": {
+        "name": "Red override"
+      },
+      "green_override": {
+        "name": "Green override"
+      }
     }
   }
 }

@@ -202,3 +202,52 @@ def _ratio_interval(a: list[int], b: list[int], ch: list[int]):
         if lo > hi + 1e-12:
             return None
     return lo, hi
+
+
+# --------------------------------------------------------------------------- Home Assistant mapping
+
+BLUE_BANDS = ("Sky Blue", "Ocean Blue 7", "Ocean Blue 6", "Ocean Blue 5", "Ocean Blue 4", "Ocean Blue 3",
+              "Ocean Blue 2", "Ocean Blue 1", "Deep Ocean Blue")
+WARM_BANDS = ("Indigo", "Purple", "Red", "Orange", "Yellow", "Green", "Blue")
+NAMED_COLORS = BLUE_BANDS + WARM_BANDS
+
+# The wheel angle shown in Home Assistant (as hue) for each named color: the middle of a blue band, or a point
+# inside the warm band. A named color itself is sent as the band's own calibration patterns (no blending).
+NAMED_COLOR_HUE: dict[str, float] = {
+    **{name: 100.0 + 20.0 * i for i, name in enumerate(BLUE_BANDS)},
+    "Indigo": 277.0, "Purple": 305.0, "Red": 332.0, "Orange": 357.0, "Yellow": 40.0, "Green": 77.0, "Blue": 90.0,
+}
+
+
+def percent_from_brightness(brightness: int) -> int:
+    """HA brightness 1-255 -> the app's slider percent, 1-100 (whole percent, as the app's slider shows)."""
+    return min(100, max(1, round(brightness * 100 / 255)))
+
+
+def brightness_from_percent(percent: int) -> int:
+    """The lamp's intensity percent -> HA brightness 1-255. Round-trips with percent_from_brightness."""
+    return min(255, max(1, round(percent * 255 / 100)))
+
+
+def is_blue_side(hue: float) -> bool:
+    return BLUE_SIDE[0] < float(hue) % 360.0 < BLUE_SIDE[1]
+
+
+def named_color(name: str, percent: float, cal: Calibration, red: int = 0, green: int = 0) -> tuple[list[int], int]:
+    """Channels + intensity byte for a named color: the band's own patterns at the slider position.
+
+    For the blue bands this is exactly what the app sends for any angle inside the band. Red/green overrides
+    apply to blue bands only, as in the app.
+    """
+    if name not in NAMED_COLORS:
+        raise ValueError(f"unknown color {name!r}")
+    p = min(max(float(percent), 0.0), 100.0)
+    if p <= 0.0:
+        return list(ALL_ONES), 0
+    ch = ios_region_value(cal, name, p)
+    if name in BLUE_BANDS:
+        if green > 0:
+            ch[5] = int(green)
+        if red > 0:
+            ch[11] = int(red)
+    return ch, math.ceil(p)

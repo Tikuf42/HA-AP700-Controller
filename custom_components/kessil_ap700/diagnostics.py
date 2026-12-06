@@ -19,6 +19,8 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: AP700Co
         "status_raw": d.raw.hex(" ") if d else None,
         "decoded": {"power": d.power, "mode": d.mode, "intensity": d.intensity,
                     "manual_intensity": d.manual_intensity} if d else None,
+        "color": asdict(c.color),
+        "calibration_patterns": len(c.calibration),
         "client": asdict(c.client.stats),
         "last_update_success": c.last_update_success,
     }

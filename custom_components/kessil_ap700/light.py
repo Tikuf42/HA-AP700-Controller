@@ -1,18 +1,29 @@
-"""Light entity. Stage 1: on/off only; color and brightness arrive in Stage 2."""
+"""Light entity: power, color (HA hue = the app's wheel angle) and brightness (the app's intensity slider)."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
-from homeassistant.components.light import ColorMode, LightEntity
+from homeassistant.components.light import (
+    ATTR_BRIGHTNESS,
+    ATTR_EFFECT,
+    ATTR_HS_COLOR,
+    EFFECT_OFF,
+    ColorMode,
+    LightEntity,
+    LightEntityFeature,
+)
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.restore_state import RestoreEntity
 
-from .const import mode_name
+from .const import MODE_MANUAL, mode_name
 from .coordinator import AP700ConfigEntry, AP700Coordinator
 from .entity import AP700Entity
 from .protocol import AP700Error
+from .protocol import color as colormodel
 
 
 async def async_setup_entry(
@@ -21,32 +32,93 @@ async def async_setup_entry(
     async_add_entities([AP700Light(entry.runtime_data)])
 
 
-class AP700Light(AP700Entity, LightEntity):
+class AP700Light(AP700Entity, LightEntity, RestoreEntity):
     _attr_name = None  # the device's main entity
-    _attr_color_mode = ColorMode.ONOFF
-    _attr_supported_color_modes = {ColorMode.ONOFF}
+    _attr_color_mode = ColorMode.HS
+    _attr_supported_color_modes = {ColorMode.HS}
+    _attr_supported_features = LightEntityFeature.EFFECT
+    _attr_effect_list = [EFFECT_OFF, *colormodel.NAMED_COLORS]
 
     def __init__(self, coordinator: AP700Coordinator) -> None:
         super().__init__(coordinator, "light")
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        # The lamp can't report its channels: restore the color HA last sent.
+        if (last := await self.async_get_last_state()) is None:
+            return
+        c = self.coordinator.color
+        a = last.attributes
+        if (hue := a.get("wheel_angle")) is not None:
+            c.hue = float(hue)
+        if (pct := a.get("set_intensity")) is not None:
+            c.percent = int(pct)
+        c.effect = a.get(ATTR_EFFECT) if a.get(ATTR_EFFECT) in colormodel.NAMED_COLORS else None
+
+    @property
+    def _manual(self) -> bool:
+        d = self.coordinator.data
+        return bool(d and d.mode == MODE_MANUAL)
 
     @property
     def is_on(self) -> bool | None:
         return self.coordinator.data.power if self.coordinator.data else None
 
     @property
-    def extra_state_attributes(self) -> dict[str, Any]:
+    def brightness(self) -> int | None:
         d = self.coordinator.data
-        return {"mode": mode_name(d.mode), "intensity": d.intensity} if d else {}
+        return colormodel.brightness_from_percent(d.intensity) if d else None
+
+    @property
+    def hs_color(self) -> tuple[float, float] | None:
+        # Only known while the lamp shows the manual color HA sent (not while it runs its own program).
+        return (self.coordinator.color.hue, 100.0) if self._manual else None
+
+    @property
+    def effect(self) -> str | None:
+        return (self.coordinator.color.effect or EFFECT_OFF) if self._manual else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        d, c = self.coordinator.data, self.coordinator.color
+        attrs: dict[str, Any] = {"wheel_angle": c.hue, "set_intensity": c.percent}
+        if d:
+            attrs |= {"mode": mode_name(d.mode), "intensity": d.intensity}
+        return attrs
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        await self._set_power(True)
+        d = self.coordinator.data
+        is_off = not (d and d.power)
+        if not any(k in kwargs for k in (ATTR_HS_COLOR, ATTR_BRIGHTNESS, ATTR_EFFECT)):
+            # Plain "turn on": power only, so the lamp resumes its own program, as with the app's power button.
+            if is_off:
+                await self._call(self.coordinator.client.set_power(True), "power on")
+                await self.coordinator.async_refresh()
+            return
+
+        new = replace(self.coordinator.color)
+        if kwargs.get(ATTR_EFFECT) == EFFECT_OFF:
+            new.effect = None  # back to the wheel angle
+        elif ATTR_EFFECT in kwargs:
+            if kwargs[ATTR_EFFECT] not in colormodel.NAMED_COLORS:
+                raise ServiceValidationError(f"Unknown color {kwargs[ATTR_EFFECT]!r}")
+            new.effect = kwargs[ATTR_EFFECT]
+            new.hue = colormodel.NAMED_COLOR_HUE[new.effect]
+        if ATTR_HS_COLOR in kwargs:
+            new.hue = float(kwargs[ATTR_HS_COLOR][0]) % 360.0
+            new.effect = None
+        if ATTR_BRIGHTNESS in kwargs:
+            new.percent = colormodel.percent_from_brightness(kwargs[ATTR_BRIGHTNESS])
+        elif d and d.power and d.intensity:
+            new.percent = d.intensity  # color change only: keep the brightness the lamp shows now
+        await self._call(self.coordinator.async_send_color(new, power_on=is_off), "the color")
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        await self._set_power(False)
+        await self._call(self.coordinator.client.set_power(False), "power off")
+        await self.coordinator.async_refresh()
 
-    async def _set_power(self, on: bool) -> None:
+    async def _call(self, aw, what: str) -> None:
         try:
-            await self.coordinator.client.set_power(on)
+            await aw
         except AP700Error as err:
-            raise HomeAssistantError(f"Kessil AP700 did not confirm power {'on' if on else 'off'}: {err}") from err
-        await self.coordinator.async_request_refresh()
+            raise HomeAssistantError(f"Kessil AP700 did not confirm {what}: {err}") from err
