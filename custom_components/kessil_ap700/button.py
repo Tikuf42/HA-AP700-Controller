@@ -12,11 +12,16 @@ from homeassistant.util import dt as dt_util
 from .coordinator import AP700ConfigEntry, AP700Coordinator
 from .entity import AP700Entity
 from .protocol import AP700Error
+from .schedule_entity import ScheduleEntity
+from .schedule_runner import ScheduleRunner
 
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: AP700ConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
+    if isinstance(entry.runtime_data, ScheduleRunner):
+        async_add_entities([ScheduleResumeButton(entry.runtime_data)])
+        return
     c = entry.runtime_data
     async_add_entities([AP700FindMeButton(c), AP700SyncClockButton(c), AP700ReloadCalibrationButton(c)])
 
@@ -66,3 +71,15 @@ class AP700ReloadCalibrationButton(AP700Entity, ButtonEntity):
             c.calibration = await async_read_calibration(self.hass, c.client, c.info.serial)
         except AP700Error as err:
             raise HomeAssistantError(f"Could not read the calibration: {err}") from err
+
+
+class ScheduleResumeButton(ScheduleEntity, ButtonEntity):
+    """Resume now: every lamp fades back to where the schedule is (after a manual change or turning off)."""
+
+    _attr_translation_key = "resume"
+
+    def __init__(self, runner: ScheduleRunner) -> None:
+        super().__init__(runner, "resume")
+
+    async def async_press(self) -> None:
+        await self.runner.async_resume()

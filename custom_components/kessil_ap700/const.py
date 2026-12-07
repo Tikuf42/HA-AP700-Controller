@@ -41,3 +41,23 @@ CONF_MOON_KICK = "moon_kick"
 # Fades: frames per second per lamp. The lamp confirmed every frame at up to 15/s when each frame waits for its echo
 # (tools/rate_test.py, 2026-12-06); 8/s leaves room for status polls.
 TRANSITION_RATE = 8.0
+
+# Schedule entries (a second kind of config entry: data = {"kind": "schedule"}).
+CONF_KIND = "kind"
+KIND_SCHEDULE = "schedule"
+CONF_LAMPS = "lamps"  # lamp serials
+CONF_POINTS = "points"
+CONF_FOLLOW_MOON = "follow_moon"
+CONF_MOON_FLOOR = "moon_floor"  # percent
+CONF_RESUME_FADE = "resume_fade"  # seconds
+DEFAULT_MOON_FLOOR = 10
+DEFAULT_RESUME_FADE = 60
+# A starting point for a reef: sunrise ramp at 09:00, peak 13:00-17:00, dusk at 19:00, moonlight all night.
+DEFAULT_POINTS: list[dict] = [
+    {"at": "09:00", "target": "Deep Ocean Blue", "level": 1, "fade": 30},
+    {"at": "11:00", "target": "Deep Ocean Blue", "level": 5, "fade": None},
+    {"at": "13:00", "target": "Ocean Blue 2", "level": 30, "fade": None},
+    {"at": "17:00", "target": "Ocean Blue 3", "level": 30, "fade": None},
+    {"at": "19:00", "target": "Deep Ocean Blue", "level": 1, "fade": None},
+    {"at": "21:30", "target": "Moonlight Red", "level": 100, "fade": None},
+]

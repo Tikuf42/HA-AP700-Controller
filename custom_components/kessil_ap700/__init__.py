@@ -4,19 +4,25 @@ from __future__ import annotations
 
 import logging
 
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PORT, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.storage import Store
 
-from .const import DEFAULT_PORT, DOMAIN
+from .const import CONF_KIND, DEFAULT_PORT, DOMAIN, KIND_SCHEDULE
 from .coordinator import AP700ConfigEntry, AP700Coordinator
 from .protocol import AP700Client, AP700Error, ClientOptions
 from .protocol import color as colormodel
 
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS: list[Platform] = [Platform.BUTTON, Platform.LIGHT, Platform.NUMBER, Platform.SENSOR]
+SCHEDULE_PLATFORMS: list[Platform] = [Platform.BUTTON, Platform.EVENT, Platform.SENSOR, Platform.SWITCH]
+
+
+def is_schedule(entry: ConfigEntry) -> bool:
+    return entry.data.get(CONF_KIND) == KIND_SCHEDULE
 
 
 def calibration_store(hass: HomeAssistant, serial: str) -> Store[dict]:
@@ -30,7 +36,9 @@ async def async_read_calibration(hass: HomeAssistant, client: AP700Client, seria
     return cal
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: AP700ConfigEntry) -> bool:
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    if is_schedule(entry):
+        return await _async_setup_schedule(hass, entry)
     client = AP700Client(entry.data[CONF_HOST], ClientOptions(port=entry.data.get(CONF_PORT, DEFAULT_PORT)))
     try:
         info = await client.get_info()
@@ -63,10 +71,32 @@ async def async_setup_entry(hass: HomeAssistant, entry: AP700ConfigEntry) -> boo
     return True
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: AP700ConfigEntry) -> bool:
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+async def _async_setup_schedule(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    from .schedule_runner import ScheduleRunner
+
+    runner = ScheduleRunner(hass, entry)
+    await runner.async_start()
+    entry.runtime_data = runner
+    entry.async_on_unload(runner.async_stop)
+    entry.async_on_unload(entry.add_update_listener(_async_reload))  # options saved: apply them
+    await hass.config_entries.async_forward_entry_setups(entry, SCHEDULE_PLATFORMS)
+    return True
 
 
-async def async_remove_entry(hass: HomeAssistant, entry: AP700ConfigEntry) -> None:
+async def _async_reload(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    await hass.config_entries.async_reload(entry.entry_id)
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    return await hass.config_entries.async_unload_platforms(
+        entry, SCHEDULE_PLATFORMS if is_schedule(entry) else PLATFORMS)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    if is_schedule(entry):
+        from .schedule_runner import ScheduleRunner
+
+        await ScheduleRunner(hass, entry).async_remove()
+        return
     if entry.unique_id:
         await calibration_store(hass, entry.unique_id).async_remove()

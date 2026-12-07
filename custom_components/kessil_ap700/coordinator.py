@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-import math
+from collections.abc import Callable
 from datetime import datetime
 from dataclasses import dataclass, field, replace
 
@@ -93,6 +93,9 @@ class AP700Coordinator(DataUpdateCoordinator[AP700State]):
         self.shown: colormodel.Frame | None = None  # the last color frame the lamp confirmed
         self.faded_off = False  # HA faded the lamp to dark before powering it off
         self._transition: asyncio.Task | None = None
+        self._override_listeners: list[Callable[[str], None]] = []
+        self._lit: list[bool] | None = None  # which LED channels are lit (None = unknown): for the moonlight kick
+        self._override_seq = 0  # bumped on every HA command, so a schedule write in progress can step aside
 
     async def _async_update_data(self) -> AP700State:
         try:
@@ -117,12 +120,25 @@ class AP700Coordinator(DataUpdateCoordinator[AP700State]):
         """Kick channels past the LEDs' relight point before a low moonlight level (lamp option, on by default)."""
         return self.config_entry.options.get(CONF_MOON_KICK, True)
 
-    def _kick(self, prev: list[int] | None, target: colormodel.Frame) -> colormodel.Frame | None:
-        return colormodel.kick_frame(prev, target) if self.moon_kick else None
-
     async def _set_frame(self, frame: colormodel.Frame) -> None:
         await self.client.set_channels(list(frame[0]), frame[1])
         self.shown = (list(frame[0]), frame[1])
+        self._lit = colormodel.lit_after(self._lit, list(frame[0]))
+
+    async def _show(self, frame: colormodel.Frame, seq: int | None = None) -> bool:
+        """Send a frame, kicking dark channels first if they'd stay dark at it (moonlight). With `seq`, returns
+        False without sending if an HA command came in during the kick."""
+        if self.moon_kick and (kick := colormodel.kick_frame(self._lit, frame)) is not None:
+            await self._set_frame(kick)
+            await asyncio.sleep(colormodel.KICK_SECONDS)
+        if seq is not None and seq != self._override_seq:
+            return False
+        await self._set_frame(frame)
+        return True
+
+    async def _power(self, on: bool) -> None:
+        await self.client.set_power(on)
+        self._lit = None  # the LEDs start dark after a power change
 
     def _current_frame(self) -> colormodel.Frame | None:
         """What the lamp shows now, if it shows a manual color: the last frame sent, or (after a restart) the
@@ -143,11 +159,6 @@ class AP700Coordinator(DataUpdateCoordinator[AP700State]):
         if start_percent is not None and not new.is_moonlight:
             return [replace(new, percent=start_percent + (new.percent - start_percent) * i / n).frame(self.calibration)
                     for i in range(1, n + 1)]
-        if (kick := self._kick(start[0], target)) is not None:
-            # A channel rising to a level below its relight point would stay dark: fade up past it, then settle.
-            hold = max(1, math.ceil(colormodel.KICK_SECONDS * n / duration)) if duration > 0 else 1
-            return (colormodel.blend_frames(start, kick, max(1, n - hold)) + [kick] * hold
-                    + [(list(target[0]), target[1])])
         return colormodel.blend_frames(start, target, n)
 
     def _run_frames(self, frames: list[colormodel.Frame], duration: float, power_off: bool = False) -> None:
@@ -160,9 +171,9 @@ class AP700Coordinator(DataUpdateCoordinator[AP700State]):
             try:
                 for i, frame in enumerate(frames):
                     await asyncio.sleep(max(0.0, t0 + i * interval - loop.time()))
-                    await self._set_frame(frame)
+                    await self._show(frame)  # a step into moonlight may need its kick (once)
                 if power_off:
-                    await self.client.set_power(False)
+                    await self._power(False)
                     self.faded_off = True
             except AP700Error as err:
                 _LOGGER.warning("%s: transition stopped, the lamp did not confirm a step: %s", self.info.serial, err)
@@ -172,6 +183,69 @@ class AP700Coordinator(DataUpdateCoordinator[AP700State]):
             self.hass, run(), f"{DOMAIN} transition {self.info.serial}"
         )
 
+    # ------------------------------------------------------------------ who changed the lamp
+
+    def async_add_override_listener(self, cb: Callable[[str], None]) -> Callable[[], None]:
+        """`cb(reason)` runs when someone changes the lamp through HA (not the schedule). Returns a remover."""
+        self._override_listeners.append(cb)
+        return lambda: self._override_listeners.remove(cb) if cb in self._override_listeners else None
+
+    def signal_override(self, reason: str) -> None:
+        """Called by the entities BEFORE their first write, so a schedule tick can't land in between."""
+        self._override_seq += 1
+        for cb in list(self._override_listeners):
+            cb(reason)
+
+    # ------------------------------------------------------------------ the schedule's own writes
+
+    async def async_show_frame(self, frame: colormodel.Frame, power: bool, color: AP700Color | None = None) -> bool:
+        """Show `frame` for the schedule: power on first if needed (with the moonlight kick), or power off.
+        No override signal, and a running light transition is stopped. Returns False, leaving the rest unsent, as
+        soon as an HA command has come in meanwhile: the user's change wins. Raises AP700Error."""
+        seq = self._override_seq
+
+        def stale() -> bool:
+            return seq != self._override_seq
+
+        await self._cancel_transition()
+        if stale():
+            return False
+        d = self.data
+        if not power:
+            if d is None or d.power:
+                await self._power(False)
+            if stale():
+                return False
+            self.faded_off = True  # a plain turn on brings back the last color
+            self.shown = None
+            if color is not None:
+                self.color = color
+            if d is None or d.power:
+                await self.async_refresh()
+            else:
+                self.async_update_listeners()
+            return True
+        if d is None or not d.power:
+            await self._power(True)
+            if stale():
+                return False
+        if not await self._show(frame, seq):
+            return False  # someone changed the lamp during the kick: leave their change alone
+        if stale():
+            return False
+        self.faded_off = False
+        if color is not None:
+            self.color = color
+        if d is not None and (not d.power or d.mode != MODE_MANUAL):
+            await self.async_refresh()  # let HA see the lamp back in our color now
+        else:
+            self.async_update_listeners()
+        return True
+
+    def frame_now(self) -> colormodel.Frame | None:
+        """What the lamp shows now if it's a manual color, else None (public for the schedule's catch-up fade)."""
+        return self._current_frame()
+
     # ------------------------------------------------------------------ commands (all raise AP700Error)
 
     async def async_send_color(self, new: AP700Color, power_on: bool, transition: float = 0.0) -> None:
@@ -180,7 +254,7 @@ class AP700Coordinator(DataUpdateCoordinator[AP700State]):
         self.faded_off = False
         if power_on:
             # Power first: a color sent while the lamp is off is echoed but not kept (verified 2026-12-06).
-            await self.client.set_power(True)
+            await self._power(True)
             start, start_percent = (list(colormodel.ALL_ONES), 0), 0.0
         else:
             start = self._current_frame()
@@ -200,10 +274,7 @@ class AP700Coordinator(DataUpdateCoordinator[AP700State]):
             return
 
         frame = new.frame(self.calibration)
-        if (kick := self._kick(None if start is None else start[0], frame)) is not None:
-            await self._set_frame(kick)
-            await asyncio.sleep(colormodel.KICK_SECONDS)
-        await self._set_frame(frame)
+        await self._show(frame)
         if self.data and self.data.mode in PRESET_MODES and not power_on:
             # An effect was running. If the color didn't end it, stop the effect and send the color again.
             if (await self.client.get_status()).raw[1] != MODE_MANUAL:
@@ -219,7 +290,7 @@ class AP700Coordinator(DataUpdateCoordinator[AP700State]):
             await self.async_send_color(self.color, power_on=True, transition=transition)
             return
         await self._cancel_transition()
-        await self.client.set_power(True)
+        await self._power(True)
         await self.async_refresh()
 
     async def async_power_off(self, transition: float = 0.0) -> None:
@@ -234,14 +305,14 @@ class AP700Coordinator(DataUpdateCoordinator[AP700State]):
                 frames = self._fade_frames(start, float(self.data.intensity), replace(self.color, percent=0), transition)
             self._run_frames(frames, transition, power_off=True)
             return
-        await self.client.set_power(False)
+        await self._power(False)
         await self.async_refresh()
 
     async def async_run_preset(self, code: int, power_on: bool) -> None:
         """Start one of the lamp's effects (Storm, ...). The last manual color is kept for when it stops."""
         await self._cancel_transition()
         if power_on:
-            await self.client.set_power(True)
+            await self._power(True)
         await self.client.run_preset(code)
         await self.async_refresh()
 

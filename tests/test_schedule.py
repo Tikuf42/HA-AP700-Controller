@@ -187,3 +187,28 @@ def test_turned_off_outside_ha_is_an_override():
     w = Watch()
     decide(False, 0x09, 77, ON, w)
     assert decide(False, 0x09, 77, ON, w) == sch.OVERRIDE
+
+
+def test_overall_status():
+    assert sch.overall_status(False, ["running"]) == "off"
+    assert sch.overall_status(True, ["running", "running"]) == "running"
+    assert sch.overall_status(True, ["paused", "paused"]) == "paused"
+    assert sch.overall_status(True, ["paused", "running"]) == "partly_paused"
+    assert sch.overall_status(True, ["waiting", "waiting"]) == "waiting"
+    assert sch.overall_status(True, ["waiting", "running"]) == "running"
+    assert sch.overall_status(True, []) == "waiting"
+
+
+def test_mix_ends_exactly():
+    a, b = color.named_color("Red", 10, CAL), color.moonlight("red", 0, CAL)
+    assert sch.mix(a, b, 0) == (a[0], a[1]) and sch.mix(a, b, 1) == (b[0], b[1])
+    assert sch.describe(REEF[2]) == "13:00 Ocean Blue 2 · 30 %"
+
+
+def test_ramp_fraction_is_real_time_across_dst():
+    """01:00 -> 05:00 on the spring-forward night is 3 real hours: halfway is 1.5 h in, at 03:30 local."""
+    tz = ZoneInfo("America/New_York")
+    s = sch.Schedule([sch.Point(time(1), "Deep Ocean Blue", 1), sch.Point(time(5), "Deep Ocean Blue", 100),
+                      sch.Point(time(12), "Deep Ocean Blue", 1, fade=0)])
+    seg = s.segment(datetime(2026, 3, 8, 3, 30, tzinfo=tz))
+    assert abs(seg.fraction - 0.5) < 1e-9

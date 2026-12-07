@@ -2,11 +2,30 @@
   "config": {
     "step": {
       "user": {
+        "title": "Kessil AP700",
+        "description": "What do you want to add?",
+        "menu_options": {
+          "lamp": "A lamp (by its IP address)",
+          "schedule": "A light schedule for your lamps"
+        }
+      },
+      "lamp": {
         "title": "Add a Kessil AP700",
         "description": "Enter the lamp's IP address. Give each lamp a fixed address (DHCP reservation), because the AP700 has no discovery.",
         "data": {
           "host": "IP address",
           "port": "Port"
+        }
+      },
+      "schedule": {
+        "title": "Add a light schedule",
+        "description": "The schedule starts with a typical reef day (sunrise ramp at 08:30, peak 13:00-17:00, dusk at 19:00, moonlight from 21:30). Change the points afterwards under **Configure**.",
+        "data": {
+          "name": "Name",
+          "lamps": "Lamps"
+        },
+        "data_description": {
+          "lamps": "These lamps follow the schedule together. A lamp can be in one schedule only."
         }
       },
       "reconfigure": {
@@ -20,12 +39,15 @@
     "error": {
       "cannot_connect": "No AP700 answered at that address. Check the IP, and close the Kessil app if it's connected to the lamp.",
       "not_ap700": "The device answered, but it doesn't report as an AP700.",
-      "unknown": "Unexpected error"
+      "unknown": "Unexpected error",
+      "no_lamp_selected": "Pick at least one lamp."
     },
     "abort": {
       "already_configured": "This lamp is already set up (matched by serial number).",
       "reconfigure_successful": "Address updated.",
-      "wrong_lamp": "That address belongs to a different lamp (serial number doesn't match)."
+      "wrong_lamp": "That address belongs to a different lamp (serial number doesn't match).",
+      "no_lamps": "Add a lamp first (every lamp is already in a schedule, or none is set up).",
+      "use_configure": "A schedule has no address: use Configure to change it."
     }
   },
   "entity": {
@@ -38,6 +60,9 @@
       },
       "sync_clock": {
         "name": "Sync clock"
+      },
+      "resume": {
+        "name": "Resume"
       }
     },
     "sensor": {
@@ -54,6 +79,22 @@
       },
       "intensity": {
         "name": "Intensity"
+      },
+      "schedule_status": {
+        "name": "Status",
+        "state": {
+          "running": "Running",
+          "paused": "Paused",
+          "partly_paused": "Partly paused",
+          "waiting": "Waiting for lamp",
+          "off": "Off"
+        }
+      },
+      "schedule_next_change": {
+        "name": "Next change"
+      },
+      "moonlight_tonight": {
+        "name": "Moonlight tonight"
       }
     },
     "number": {
@@ -62,6 +103,26 @@
       },
       "green_override": {
         "name": "Green override"
+      }
+    },
+    "switch": {
+      "schedule": {
+        "name": "Schedule"
+      }
+    },
+    "event": {
+      "schedule_event": {
+        "name": "Events",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "point_reached": "Point reached",
+              "paused": "Paused",
+              "resumed": "Resumed",
+              "lamp_recovered": "Lamp recovered"
+            }
+          }
+        }
       }
     }
   },
@@ -91,11 +152,15 @@
           "description": "Fade to dark, then turn the lamp off."
         }
       }
+    },
+    "resume_schedule": {
+      "name": "Resume schedule",
+      "description": "Every lamp of the schedule fades back to where the schedule is now (after a manual change or turning the lamps off)."
     }
   },
   "options": {
     "step": {
-      "init": {
+      "lamp": {
         "title": "Lamp options",
         "data": {
           "moon_kick": "Moonlight kick"
@@ -103,7 +168,73 @@
         "data_description": {
           "moon_kick": "Moonlight sits at the LEDs' lowest level, and an LED that is dark there doesn't light up again by itself. With this on, the lamp briefly goes a little brighter (about 2 s) whenever moonlight starts, so it always lights. Turn it off only if this lamp lights moonlight reliably without it."
         }
+      },
+      "init": {
+        "title": "Schedule",
+        "menu_options": {
+          "points": "Points (times, colors, levels)",
+          "lamps": "Lamps",
+          "settings": "Moon and resume"
+        }
+      },
+      "points": {
+        "title": "Schedule points",
+        "description": "Each point is reached **at** its time. **Fade**: empty = ramp over the whole time since the previous point, 0 = switch at the time, N = hold the previous point, then ramp over the last N minutes. For moonlight, the level runs from the app's moonlight (0 %) to full moon (100 %). The day wraps: the last point leads into the next morning.\n\n{problem}",
+        "data": {
+          "points": "Points"
+        }
+      },
+      "preview": {
+        "title": "Your day",
+        "description": "{preview}\n\nSave to apply it now. Lamps that are paused stay paused until their next change."
+      },
+      "lamps": {
+        "title": "Lamps",
+        "data": {
+          "lamps": "Lamps"
+        }
+      },
+      "settings": {
+        "title": "Moon and resume",
+        "data": {
+          "follow_moon": "Follow the moon",
+          "moon_floor": "New moon level",
+          "resume_fade": "Catch-up fade"
+        },
+        "data_description": {
+          "follow_moon": "Moonlight points shine with the real moon: their level times tonight's illumination.",
+          "moon_floor": "The least moonlight on a new-moon night, as a percent of the point's level.",
+          "resume_fade": "How long the lamps take to fade back to the schedule after Resume, a pause ending, or switching the schedule on."
+        }
       }
+    },
+    "error": {
+      "invalid_schedule": "The schedule can't be used: see below."
+    }
+  },
+  "selector": {
+    "schedule_point": {
+      "fields": {
+        "at": {
+          "name": "Time"
+        },
+        "target": {
+          "name": "Color"
+        },
+        "level": {
+          "name": "Level"
+        },
+        "fade": {
+          "name": "Fade (min)",
+          "description": "Empty = ramp over the whole time since the previous point; 0 = switch; N = ramp over the last N minutes."
+        }
+      }
+    }
+  },
+  "issues": {
+    "missing_lamp": {
+      "title": "A scheduled lamp is missing",
+      "description": "The schedule **{schedule}** includes lamp {serial}, which isn't set up any more. Add the lamp again, or remove it from the schedule under Configure → Lamps."
     }
   }
 }

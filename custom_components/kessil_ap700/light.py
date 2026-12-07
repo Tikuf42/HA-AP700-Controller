@@ -198,6 +198,8 @@ class AP700Light(AP700Entity, LightEntity, RestoreEntity):
         await self._call(self.coordinator.async_power_off(transition), "power off")
 
     async def _call(self, aw, what: str) -> None:
+        # Someone changed the lamp through HA: a schedule steps aside (before the first write goes out).
+        self.coordinator.signal_override("turned_off" if what == "power off" else "changed")
         try:
             await aw
         except AP700Error as err:

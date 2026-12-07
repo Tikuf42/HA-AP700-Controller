@@ -64,6 +64,7 @@ class AP700Override(AP700Entity, RestoreNumber):
         new = replace(self.coordinator.color, **{self._which: raw_from_percent(value)})
         d = self.coordinator.data
         if d and d.power and d.mode == MODE_MANUAL and new.overrides_apply:
+            self.coordinator.signal_override("changed")
             try:
                 await self.coordinator.async_send_color(new, power_on=False)
             except AP700Error as err:

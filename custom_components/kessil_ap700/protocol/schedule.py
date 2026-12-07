@@ -122,23 +122,27 @@ class Schedule:
         return sorted(occ, key=lambda o: o[0])
 
     def segment(self, now: datetime) -> Segment:
-        """Where the schedule is at `now` (timezone-aware, local time zone)."""
-        occ = self._occurrences(now)
-        i = max(k for k, (t, _) in enumerate(occ) if t <= now)
+        """Where the schedule is at `now` (timezone-aware, local time zone).
+        The arithmetic runs in UTC: same-zone aware datetimes subtract on wall-clock time, wrong on DST days."""
+        tz = now.tzinfo
+        u = now.astimezone(timezone.utc)
+        occ = [(t.astimezone(timezone.utc), q) for t, q in self._occurrences(now)]
+        i = max(k for k, (t, _) in enumerate(occ) if t <= u)
         (pa, p), (na, n) = occ[i], occ[i + 1]
         start = pa if n.fade is None else max(pa, na - timedelta(minutes=n.fade))
-        if now < start:
+        if u < start:
             frac = 0.0
         elif na <= start:
             frac = 1.0
         else:
-            frac = (now - start) / (na - start)
-        return Segment(prev=p, next=n, prev_at=pa, next_at=na, ramp_start=start, fraction=min(max(frac, 0.0), 1.0))
+            frac = (u - start) / (na - start)
+        return Segment(prev=p, next=n, prev_at=pa.astimezone(tz), next_at=na.astimezone(tz),
+                       ramp_start=start.astimezone(tz), fraction=min(max(frac, 0.0), 1.0))
 
     def next_change(self, now: datetime) -> datetime:
         """When the light next starts to change: the start of the coming ramp, or the next point's time."""
         s = self.segment(now)
-        return s.ramp_start if now < s.ramp_start else s.next_at
+        return s.ramp_start if now.astimezone(timezone.utc) < s.ramp_start.astimezone(timezone.utc) else s.next_at
 
     def day_curve(self, day: date, tz, step_minutes: int = 10,
                   moon: float = 1.0) -> list[tuple[datetime, str, float]]:
@@ -291,3 +295,35 @@ def _matches(power: bool, mode: int, byte: int, e: Expect) -> bool:
     if not e.power:
         return not power
     return power and mode == MODE_MANUAL and byte == e.byte
+
+
+# --------------------------------------------------------------------------- the schedule as a whole
+
+RUNNING, PAUSED, WAITING, DISABLED, PARTLY_PAUSED = "running", "paused", "waiting", "off", "partly_paused"
+
+
+def overall_status(enabled: bool, lamp_states: list[str]) -> str:
+    """One status for the schedule from its lamps' states: off / running / paused / partly_paused / waiting."""
+    if not enabled:
+        return DISABLED
+    if not lamp_states:
+        return WAITING
+    if all(s == RUNNING for s in lamp_states):
+        return RUNNING
+    if all(s == PAUSED for s in lamp_states):
+        return PAUSED
+    if PAUSED in lamp_states:
+        return PARTLY_PAUSED
+    return WAITING if all(s == WAITING for s in lamp_states) else RUNNING
+
+
+def mix(a: color.Frame, b: color.Frame, f: float) -> color.Frame:
+    """A frame `f` (0-1) of the way from `a` to `b`: the catch-up fade when the schedule takes over again."""
+    f = min(max(f, 0.0), 1.0)
+    return [round(x + (y - x) * f) for x, y in zip(a[0], b[0])], round(a[1] + (b[1] - a[1]) * f)
+
+
+def describe(p: Point, when: datetime | None = None) -> str:
+    """'13:00 Ocean Blue 2 · 30 %' for sensors and the preview."""
+    t = (when.strftime("%H:%M") if when else p.at.strftime("%H:%M"))
+    return f"{t} {p.label()}"

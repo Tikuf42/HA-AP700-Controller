@@ -35,3 +35,8 @@ fade:
       default: false
       selector:
         boolean:
+resume_schedule:
+  target:
+    entity:
+      integration: kessil_ap700
+      domain: switch
