@@ -253,6 +253,38 @@ def named_color(name: str, percent: float, cal: Calibration, red: int = 0, green
     return ch, math.ceil(p)
 
 
+# --------------------------------------------------------------------------- moonlight level and the LED floor
+# The app's moonlight row sits at the LEDs' hold floor: Moon Red ch12 = 499 holds, <= 470 goes dark, and a dark
+# channel only relights above ~540-550 (seen on both lamps 2026-12-06, docs/PROTOCOL.md). So moonlight is never
+# dimmed below the row: level 0 % = the app's row, 100 % = the row x MOON_MAX ("full moon", the user's pick).
+MOON_MAX = 1.08
+# A channel that must light at a level below its relight point gets a short kick first: the target x KICK_FACTOR.
+KICK_FACTOR = 1.1
+KICK_SECONDS = 2.0
+KICK_BELOW = 600  # only channels this low can sit under the relight point
+
+
+def moonlight(kind: str, level: float, cal: Calibration) -> tuple[list[int], int]:
+    """Moonlight at `level` 0-100 %: 0 = exactly the app's button, 100 = full moon (row x MOON_MAX)."""
+    ch, ib = ios_moonlight(kind, cal)
+    f = 1.0 + (MOON_MAX - 1.0) * min(max(float(level), 0.0), 100.0) / 100.0
+    return [round(v * f) if v > 1 else v for v in ch], ib
+
+
+def kick_frame(prev: list[int] | None, target: tuple[list[int], int]) -> tuple[list[int], int] | None:
+    """The frame to show for KICK_SECONDS before `target`, or None if no channel needs one.
+
+    A channel needs a kick when its target is lit but low (under KICK_BELOW) and it rises to it from clearly
+    below (or from unknown): it may be dark, and a dark channel doesn't relight at the moonlight floor.
+    """
+    ch, ib = target
+    before = prev if prev is not None else [0] * len(ch)
+    # 'Clearly below' = under 95 % of the lowest moonlight that could give this target: the channel may be dark.
+    if not any(1 < t < KICK_BELOW and b < t / MOON_MAX * 0.95 for t, b in zip(ch, before)):
+        return None
+    return [round(t * KICK_FACTOR) if 1 < t < KICK_BELOW else t for t in ch], ib
+
+
 # --------------------------------------------------------------------------- transitions
 
 Frame = tuple[list[int], int]  # 12 channel values + intensity byte

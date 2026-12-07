@@ -92,5 +92,18 @@
         }
       }
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Lamp options",
+        "data": {
+          "moon_kick": "Moonlight kick"
+        },
+        "data_description": {
+          "moon_kick": "Moonlight sits at the LEDs' lowest level, and an LED that is dark there doesn't light up again by itself. With this on, the lamp briefly goes a little brighter (about 2 s) whenever moonlight starts, so it always lights. Turn it off only if this lamp lights moonlight reliably without it."
+        }
+      }
+    }
   }
 }

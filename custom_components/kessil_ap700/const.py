@@ -35,6 +35,9 @@ PRESET_STOP = 99
 # The app's moonlight buttons: a fixed calibration row at intensity byte 0 (see protocol.color.ios_moonlight).
 MOONLIGHT_EFFECTS: dict[str, str] = {"Moonlight Blue": "blue", "Moonlight Red": "red"}
 
+# Lamp option: kick moonlight past the LEDs' relight point (docs/PROTOCOL.md). On by default.
+CONF_MOON_KICK = "moon_kick"
+
 # Fades: frames per second per lamp. The lamp confirmed every frame at up to 15/s when each frame waits for its echo
 # (tools/rate_test.py, 2026-12-06); 8/s leaves room for status polls.
 TRANSITION_RATE = 8.0

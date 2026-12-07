@@ -7,10 +7,11 @@ from typing import Any
 
 import voluptuous as vol
 
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.const import CONF_HOST, CONF_PORT
+from homeassistant.core import callback
 
-from .const import DEFAULT_PORT, DOMAIN
+from .const import CONF_MOON_KICK, DEFAULT_PORT, DOMAIN
 from .protocol import AP700Client, AP700Error, ClientOptions, LampInfo
 
 _LOGGER = logging.getLogger(__name__)
@@ -24,6 +25,11 @@ async def _probe(host: str, port: int) -> LampInfo:
 
 class AP700ConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+        return AP700LampOptionsFlow()
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
@@ -67,4 +73,16 @@ class AP700ConfigFlow(ConfigFlow, domain=DOMAIN):
             step_id="reconfigure",
             data_schema=self.add_suggested_values_to_schema(SCHEMA, user_input or entry.data),
             errors=errors,
+        )
+
+
+class AP700LampOptionsFlow(OptionsFlow):
+    """Lamp options: the moonlight kick (docs/PROTOCOL.md: a dark LED doesn't relight at the moonlight floor)."""
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if user_input is not None:
+            return self.async_create_entry(data=user_input)
+        schema = vol.Schema({vol.Required(CONF_MOON_KICK, default=True): bool})
+        return self.async_show_form(
+            step_id="init", data_schema=self.add_suggested_values_to_schema(schema, self.config_entry.options)
         )

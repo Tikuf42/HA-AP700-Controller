@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import math
 from datetime import datetime
 from dataclasses import dataclass, field, replace
 
@@ -13,7 +14,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN, MODE_MANUAL, MODE_PROGRAM, TRANSITION_RATE, MOONLIGHT_EFFECTS, PRESET_MODES, PRESET_STOP, SCAN_INTERVAL
+from .const import CONF_MOON_KICK, DOMAIN, MODE_MANUAL, MODE_PROGRAM, TRANSITION_RATE, MOONLIGHT_EFFECTS, PRESET_MODES, PRESET_STOP, SCAN_INTERVAL
 from .protocol import AP700Client, AP700Error, LampInfo, Status
 from .protocol import color as colormodel
 
@@ -48,10 +49,11 @@ class AP700Color:
     red: int = 0  # red override (channel 11), blue side only; 0 = off
     green: int = 0  # green override (channel 5), blue side only; 0 = off
     effect: str | None = None  # a named color or a moonlight button; None = the wheel angle
+    moon_level: int = 0  # moonlight 0-100: 0 = the app's moonlight (the LEDs' floor), 100 = full moon
 
     def frame(self, cal: colormodel.Calibration) -> tuple[list[int], int]:
         if self.effect in MOONLIGHT_EFFECTS:
-            return colormodel.ios_moonlight(MOONLIGHT_EFFECTS[self.effect], cal)
+            return colormodel.moonlight(MOONLIGHT_EFFECTS[self.effect], self.moon_level, cal)
         if self.effect:
             return colormodel.named_color(self.effect, self.percent, cal, self.red, self.green)
         return colormodel.ios_color(self.hue, self.percent, cal, self.red, self.green)
@@ -110,6 +112,14 @@ class AP700Coordinator(DataUpdateCoordinator[AP700State]):
             with contextlib.suppress(asyncio.CancelledError):
                 await task
 
+    @property
+    def moon_kick(self) -> bool:
+        """Kick channels past the LEDs' relight point before a low moonlight level (lamp option, on by default)."""
+        return self.config_entry.options.get(CONF_MOON_KICK, True)
+
+    def _kick(self, prev: list[int] | None, target: colormodel.Frame) -> colormodel.Frame | None:
+        return colormodel.kick_frame(prev, target) if self.moon_kick else None
+
     async def _set_frame(self, frame: colormodel.Frame) -> None:
         await self.client.set_channels(list(frame[0]), frame[1])
         self.shown = (list(frame[0]), frame[1])
@@ -130,9 +140,14 @@ class AP700Coordinator(DataUpdateCoordinator[AP700State]):
         the app could show); anything else blends the channels linearly."""
         target = new.frame(self.calibration)
         n = colormodel.transition_steps(start, target, duration, TRANSITION_RATE)
-        if start_percent is not None and not new.is_moonlight:  # moonlight is one fixed frame: blend to it
+        if start_percent is not None and not new.is_moonlight:
             return [replace(new, percent=start_percent + (new.percent - start_percent) * i / n).frame(self.calibration)
                     for i in range(1, n + 1)]
+        if (kick := self._kick(start[0], target)) is not None:
+            # A channel rising to a level below its relight point would stay dark: fade up past it, then settle.
+            hold = max(1, math.ceil(colormodel.KICK_SECONDS * n / duration)) if duration > 0 else 1
+            return (colormodel.blend_frames(start, kick, max(1, n - hold)) + [kick] * hold
+                    + [(list(target[0]), target[1])])
         return colormodel.blend_frames(start, target, n)
 
     def _run_frames(self, frames: list[colormodel.Frame], duration: float, power_off: bool = False) -> None:
@@ -185,6 +200,9 @@ class AP700Coordinator(DataUpdateCoordinator[AP700State]):
             return
 
         frame = new.frame(self.calibration)
+        if (kick := self._kick(None if start is None else start[0], frame)) is not None:
+            await self._set_frame(kick)
+            await asyncio.sleep(colormodel.KICK_SECONDS)
         await self._set_frame(frame)
         if self.data and self.data.mode in PRESET_MODES and not power_on:
             # An effect was running. If the color didn't end it, stop the effect and send the color again.
@@ -196,7 +214,8 @@ class AP700Coordinator(DataUpdateCoordinator[AP700State]):
 
     async def async_power_on(self, transition: float = 0.0) -> None:
         """Plain turn on. After a fade-out the lamp would come back dark, so bring back the color instead."""
-        if self.faded_off:
+        if self.faded_off or (self.color.is_moonlight and self.data and self.data.mode == MODE_MANUAL):
+            # After a fade-out the lamp would come back dark; moonlight after power-on needs its kick.
             await self.async_send_color(self.color, power_on=True, transition=transition)
             return
         await self._cancel_transition()

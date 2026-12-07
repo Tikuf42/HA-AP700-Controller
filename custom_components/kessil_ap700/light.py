@@ -50,6 +50,15 @@ async def async_setup_entry(
     )
 
 
+def moon_from_brightness(brightness: int) -> int:
+    """HA brightness 1-255 -> moon level 0-100."""
+    return min(100, max(0, round((int(brightness) - 1) * 100 / 254)))
+
+
+def brightness_from_moon(level: int) -> int:
+    return min(255, max(1, 1 + round(level * 254 / 100)))
+
+
 SERVICE_FADE = "fade"
 ATTR_DURATION = "duration"
 ATTR_HUE = "hue"
@@ -79,6 +88,8 @@ class AP700Light(AP700Entity, LightEntity, RestoreEntity):
             c.hue = float(hue)
         if (pct := a.get("set_intensity")) is not None:
             c.percent = int(pct)
+        if (moon := a.get("moon_level")) is not None:
+            c.moon_level = int(moon)
         restorable = (*colormodel.NAMED_COLORS, *MOONLIGHT_EFFECTS)
         c.effect = a.get(ATTR_EFFECT) if a.get(ATTR_EFFECT) in restorable else None
 
@@ -92,9 +103,17 @@ class AP700Light(AP700Entity, LightEntity, RestoreEntity):
         return self.coordinator.data.power if self.coordinator.data else None
 
     @property
+    def _moonlight(self) -> bool:
+        return self._manual and self.coordinator.color.is_moonlight
+
+    @property
     def brightness(self) -> int | None:
         d = self.coordinator.data
-        return colormodel.brightness_from_percent(d.intensity) if d else None
+        if not d:
+            return None
+        if self._moonlight:  # the status byte is 0 in moonlight: report the moon level (1 = floor, 255 = full)
+            return brightness_from_moon(self.coordinator.color.moon_level)
+        return colormodel.brightness_from_percent(d.intensity)
 
     @property
     def hs_color(self) -> tuple[float, float] | None:
@@ -112,7 +131,7 @@ class AP700Light(AP700Entity, LightEntity, RestoreEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         d, c = self.coordinator.data, self.coordinator.color
-        attrs: dict[str, Any] = {"wheel_angle": c.hue, "set_intensity": c.percent}
+        attrs: dict[str, Any] = {"wheel_angle": c.hue, "set_intensity": c.percent, "moon_level": c.moon_level}
         if d:
             attrs |= {"mode": mode_name(d.mode), "intensity": d.intensity}
         return attrs
@@ -148,9 +167,10 @@ class AP700Light(AP700Entity, LightEntity, RestoreEntity):
         if ATTR_HS_COLOR in kwargs:
             new.hue = float(kwargs[ATTR_HS_COLOR][0]) % 360.0
             new.effect = None
-        elif ATTR_BRIGHTNESS in kwargs and new.is_moonlight and ATTR_EFFECT not in kwargs:
-            new.effect = None  # a brightness change leaves moonlight (fixed level) for the last color
-        if ATTR_BRIGHTNESS in kwargs:
+        if ATTR_BRIGHTNESS in kwargs and new.is_moonlight:
+            # In moonlight, brightness is the moon level: 1 = the app's moonlight (the LEDs' floor), 255 = full moon.
+            new.moon_level = moon_from_brightness(kwargs[ATTR_BRIGHTNESS])
+        elif ATTR_BRIGHTNESS in kwargs:
             new.percent = colormodel.percent_from_brightness(kwargs[ATTR_BRIGHTNESS])
         elif d and d.power and d.intensity and d.mode == MODE_MANUAL and not self.coordinator.color.is_moonlight:
             new.percent = d.intensity  # color change only: keep the brightness the lamp shows now

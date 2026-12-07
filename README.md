@@ -16,6 +16,11 @@ No cloud, no Kessil app, and no extra hardware.
   - **Effects:** Moonlight Blue and Moonlight Red (the app's moonlight buttons), **Program** (the lamp's own stored
     schedule), the lamp's Storm, Cloud, Aurora and Rainbow, and the app's named colors (Sky Blue, Ocean Blue 1–7, Deep Ocean Blue, Indigo, Purple, Red, …).
     Setting the effect to "off" stops a running effect and goes back to the last color.
+  - **Moonlight brightness:** while moonlight shows, brightness sets the moon level, from the app's moonlight
+    (lowest) up to "full moon" (about 8 % brighter). The app's moonlight is already the LEDs' lowest stable level,
+    so it can't go dimmer. To leave moonlight, pick a color or set the effect to "off".
+  - **Moonlight kick** (lamp option, on by default): an LED that is dark doesn't light up again at moonlight level,
+    so when moonlight starts the lamp briefly goes a little brighter (about 2 s), then settles.
   - **Transitions** (`transition:`) for brightness, color, moonlight and turning off, at up to 8 steps per second,
     each confirmed by the lamp. A new command stops a running fade. After a fade to off, a plain "turn on" brings
     the color back.
