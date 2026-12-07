@@ -134,6 +134,12 @@ These were watched by eye on Right (KD00000001), with Left at normal moonlight a
 - **The intensity byte has no visible effect.** The Moon Red row sent with byte 0 and with byte 100 looked the same. The channels alone set the output.
 - **Moon Red is one channel:** channel 12 = 499 on Right, 509 on Left. Moon Blue is channel 5 = 576 and channel 11 = 597 (Right).
 - **There's a hold threshold just below the app's moonlight.** Lit at 499, channel 12 stays lit. At 470, 440, 375, 250 and 99 it goes **dark**.
+- **Relight level, from dark, straight to the value:**
+  - Right: 540, 600 and 700 relight; 499 does not.
+  - Left (row 509): 509 does not relight, 550 does. Once lit, Left holds at 509 and is dark at 480.
+  - So a kick of about **row × 1.1 for 2 s** is enough. It doesn't need to be Red 1 %.
+- **Moon Blue** (channels 5 and 11 at 576 / 597 on Right) lights straight from dark. Only Moon Red needs the kick.
+- 0x0F with `07 2A 63` was echoed as `b2 b2 a7`, and status bytes 14–16 then read `178 178 167`. A following `00 00 00` did not change them. Meaning still unknown.
 - **There's hysteresis: once dark, 499 does not relight it.** Neither does a power off/on followed by 499.
   - A **kick** to 907 (Red 1 %) for 2 s, then 499, relights it and holds.
   - This explains a lamp going dark after a fade *into* moonlight: channel 12 rises from 0 and never passes the turn-on level. The turn-on level is between 499 and 907; the exact value isn't measured yet.
