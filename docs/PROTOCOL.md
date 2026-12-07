@@ -129,6 +129,17 @@ The app wraps some buttons in extra commands: opening the effects screen sends `
 group color), and it starts the lamp program with `18 07` at times. Those extra commands cause visible changes
 that aren't part of the color itself.
 
+### Moonlight sits at the LED floor (seen on the lamps 2026-12-06, tools/moon_spike.py)
+These were watched by eye on Right (KD00000001), with Left at normal moonlight as the reference.
+- **The intensity byte has no visible effect.** The Moon Red row sent with byte 0 and with byte 100 looked the same. The channels alone set the output.
+- **Moon Red is one channel:** channel 12 = 499 on Right, 509 on Left. Moon Blue is channel 5 = 576 and channel 11 = 597 (Right).
+- **There's a hold threshold just below the app's moonlight.** Lit at 499, channel 12 stays lit. At 470, 440, 375, 250 and 99 it goes **dark**.
+- **There's hysteresis: once dark, 499 does not relight it.** Neither does a power off/on followed by 499.
+  - A **kick** to 907 (Red 1 %) for 2 s, then 499, relights it and holds.
+  - This explains a lamp going dark after a fade *into* moonlight: channel 12 rises from 0 and never passes the turn-on level. The turn-on level is between 499 and 907; the exact value isn't measured yet.
+- **Above the floor, output is steep.** 540 is a clearly brighter "full moon" (user's pick for now). 600 is already much brighter.
+- So moonlight can only be made *brighter* than the app's button, not dimmer. The app's moon phases are not captured yet (TODO).
+
 ## Captures in this repo
 `docs/captures/` holds anonymised fixtures: lamp addresses are `192.0.2.12` / `192.0.2.13`, the phone is
 `192.0.2.50`, and the serials are `KD00000001` / `KD00000002`.
