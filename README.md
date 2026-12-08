@@ -76,6 +76,19 @@ Notes:
   app to Manual (or keep it closed).
 - The **Mode** sensor shows when the lamp's program or an effect has taken over.
 
+### Light schedule and dashboard card
+**Add integration → Kessil AP700 → A light schedule** creates a schedule for some of your lamps. The integration
+ships a dashboard card that shows the day as a chart and edits it in place; it loads automatically, no resource
+to add. On a dashboard: **Add card → Manual**:
+
+```yaml
+type: custom:ap700-schedule-card
+```
+
+It finds the schedule and its lamps itself. Optional: `entry_id` (with several schedules), `title`, `lights`
+(`[{entity, name, mode}]`), `old_automation` (an older automation that would fight the schedule: the card offers
+to turn it off).
+
 ## Roadmap
 1. ~~Protocol library, color model, transport~~
 2. ~~Home Assistant integration: setup, on/off, status sensors~~
