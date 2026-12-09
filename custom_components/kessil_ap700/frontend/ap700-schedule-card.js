@@ -480,7 +480,7 @@ class Ap700ScheduleCard extends HTMLElement {
         <div class="readout">
           <div class="now-lbl">Now</div>
           <div class="now-name">${nowName || '—'}</div>
-          ${nowLvl === 'moon' ? `<div class="now-lvl moon">${this._moonSvg(30)}<span>${this._moonEff(smp)}<small>% of full moon</small></span></div>`
+          ${nowLvl === 'moon' ? `<div class="now-lvl moon">${this._moonSvg(30)}<span>${this._moonEff(smp) ? `${this._moonEff(smp)}<small>% of full moon</small>` : '<small>app level</small>'}</span></div>`
     : nowLvl !== '' ? `<div class="now-lvl">${nowLvl}<small>%</small></div>` : ''}
           <div class="next">${nextTxt}</div>
         </div>
@@ -554,16 +554,18 @@ class Ap700ScheduleCard extends HTMLElement {
     // moonlight ribbon: runs of the night where moonlight shows. Moonlight is on from the moon point's time until
     // the ramp out of it to a colour starts (not while a colour is still fading into or out of it).
     let ribbon = '', run = null, best = null;
+    const mp = pts.find((p) => ascIsMoon(p.target));
+    const pick = (r) => (mp && r.a <= mp.min && mp.min <= r.b ? 1e6 : 0) + (r.b - r.a);  // prefer the moon point's run
     samples.forEach((s, i) => {
       const lit = s.glow > 0.01 && (s.s.f <= 0 || !ascIsColor(s.s.b.target)) && (s.s.f >= 1 || !ascIsColor(s.s.a.target));
       if (lit && !run) run = { a: s.m, mc: s.mc };
-      if (run && (!lit || i === samples.length - 1)) { run.b = lit ? s.m : samples[i - 1].m; if (!best || run.b - run.a > best.b - best.a) best = run; ribbon += `<line x1="${this._x(g, run.a)}" x2="${this._x(g, run.b)}" y1="${base - 3}" y2="${base - 3}" class="rib"/>`; run = null; }
+      if (run && (!lit || i === samples.length - 1)) { run.b = lit ? s.m : samples[i - 1].m; if (!best || pick(run) > pick(best)) best = run; ribbon += `<line x1="${this._x(g, run.a)}" x2="${this._x(g, run.b)}" y1="${base - 3}" y2="${base - 3}" class="rib"/>`; run = null; }
     });
     if (best && best.b - best.a > 120) {
-      const mp = pts.find((p) => ascIsMoon(p.target));
       const cx = this._x(g, (best.a + best.b) / 2);
       const eff = mp ? Math.round(mp.level * moon) : Math.round(moon * 100);
-      ribbon += `<text x="${cx}" y="${base - 12}" class="ribl" fill="${best.mc}">☾ ${mp ? ascEsc(mp.target) : 'Moonlight'}${g.narrow ? '' : ` · tonight ${eff} % of full`}</text>`;
+      const lvl = eff ? `tonight ${eff} % of full moon` : 'app level tonight';  // 0 = the Kessil app's own moonlight
+      ribbon += `<text x="${cx}" y="${base - 12}" class="ribl" fill="${best.mc}">☾ ${mp ? ascEsc(mp.target) : 'Moonlight'}${g.narrow ? '' : ` · ${lvl}`}</text>`;
     }
     // handles (a label moves below its knob when it would collide with the previous one)
     let lastX = -999;
@@ -581,7 +583,7 @@ class Ap700ScheduleCard extends HTMLElement {
       const ty = below ? 26 : isC ? -15 : -16;
       return `<g class="h ${s ? 'sel' : ''} ${isC ? '' : 'nb'}" data-k="${p.k}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)})">
         <circle r="22" class="hit"/>
-        ${p.fade != null && p.fade > 0 ? `<line x1="${(-p.fade / 1440 * pw).toFixed(1)}" x2="0" y1="0" y2="0" class="fadeln"/>` : ''}
+        ${p.fade != null && p.fade > 0 ? `<line x1="${(-p.fade / 1440 * pw).toFixed(1)}" x2="0" y1="${(base + 5 - y).toFixed(1)}" y2="${(base + 5 - y).toFixed(1)}" class="fadeln"><title>Ramps over the last ${p.fade} min</title></line>` : ''}
         ${s ? '<circle r="13" class="ring"/>' : ''}
         <circle r="${s ? 9 : g.narrow ? 8 : 7}" class="knob" style="--pc:${ASC_COLOR[p.target]}"/>${icon}
         ${showLbl ? `<text y="${ty}" class="hl">${lbl}</text>` : ''}
