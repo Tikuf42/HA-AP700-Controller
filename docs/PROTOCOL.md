@@ -138,6 +138,10 @@ These were watched by eye on Right (KD00000001), with Left at normal moonlight a
   - Right: 540, 600 and 700 relight; 499 does not.
   - Left (row 509): 509 does not relight, 550 does. Once lit, Left holds at 509 and is dark at 480.
   - So a kick of about **row × 1.1 for 2 s** is enough. It doesn't need to be Red 1 %.
+  - **2026-12-08, on the tank:** a schedule ramp from Deep Ocean Blue 1 % into Moonlight Red kicked at 490
+    (the hold edge) to 560 and the red still never lit. The integration now kicks only from 495, to at least
+    650 (`KICK_FROM` / `KICK_LEVEL`). It also kicks once more on arriving at moonlight, and on every
+    moonlight pick in HA, whatever its lit tracking says.
 - **Moon Blue** (channels 5 and 11 at 576 / 597 on Right) lights straight from dark. Only Moon Red needs the kick.
 - 0x0F with `07 2A 63` was echoed as `b2 b2 a7`, and status bytes 14–16 then read `178 178 167`. A following `00 00 00` did not change them. Meaning still unknown.
 - **There's hysteresis: once dark, 499 does not relight it.** Neither does a power off/on followed by 499.

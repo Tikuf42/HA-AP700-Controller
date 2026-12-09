@@ -198,11 +198,16 @@ class AP700Coordinator(DataUpdateCoordinator[AP700State]):
 
     # ------------------------------------------------------------------ the schedule's own writes
 
-    async def async_show_frame(self, frame: colormodel.Frame, power: bool, color: AP700Color | None = None) -> bool:
+    async def async_show_frame(self, frame: colormodel.Frame, power: bool, color: AP700Color | None = None,
+                               settle: bool = False) -> bool:
         """Show `frame` for the schedule: power on first if needed (with the moonlight kick), or power off.
         No override signal, and a running light transition is stopped. Returns False, leaving the rest unsent, as
-        soon as an HA command has come in meanwhile: the user's change wins. Raises AP700Error."""
+        soon as an HA command has come in meanwhile: the user's change wins. With `settle` (the schedule has arrived
+        at moonlight) the kick is sent whatever the lit tracking thinks, as the LEDs can't be read back.
+        Raises AP700Error."""
         seq = self._override_seq
+        if settle:
+            self._lit = None
 
         def stale() -> bool:
             return seq != self._override_seq
@@ -252,6 +257,8 @@ class AP700Coordinator(DataUpdateCoordinator[AP700State]):
         """Show a manual color, powering the lamp on first if needed, optionally fading over `transition` s."""
         await self._cancel_transition()
         self.faded_off = False
+        if new.is_moonlight:
+            self._lit = None  # moonlight picked in HA: always kick, the LEDs' state can't be read back
         if power_on:
             # Power first: a color sent while the lamp is off is echoed but not kept (verified 2026-12-06).
             await self._power(True)

@@ -262,6 +262,11 @@ MOON_MAX = 1.08
 # lights again only from ~540-550. So a channel whose target sits in that band needs a short kick when it's dark.
 HOLD_MIN = 490  # below this a channel goes dark
 RELIGHT = 560  # from here a dark channel lights (measured 540 / 550, plus margin)
+# A dark channel is kicked only once its target reaches KICK_FROM: a kick at the very edge of the hold band (490)
+# followed by a slow ramp left Moonlight Red dark on 2026-12-08. The app's rows start at 499, so 495 still kicks
+# every moonlight row, and the kick itself goes to at least KICK_LEVEL (clear of the 540/550 relight point).
+KICK_FROM = 495
+KICK_LEVEL = 650
 KICK_FACTOR = 1.1
 KICK_SECONDS = 2.0
 
@@ -281,12 +286,13 @@ def lit_after(lit: list[bool] | None, channels: list[int]) -> list[bool]:
 
 def kick_frame(lit: list[bool] | None, target: tuple[list[int], int]) -> tuple[list[int], int] | None:
     """The frame to show for KICK_SECONDS before `target`, or None: needed when a channel's target sits between
-    HOLD_MIN and RELIGHT while that channel is dark (it would stay dark). The kick lifts those channels past RELIGHT."""
+    KICK_FROM and RELIGHT while that channel is dark (it would stay dark). The kick lifts those channels well past
+    RELIGHT. A channel between HOLD_MIN and KICK_FROM is left dark: too close to the floor to keep a kick."""
     ch, ib = target
     before = lit if lit is not None else [False] * len(ch)
-    if not any(HOLD_MIN <= t < RELIGHT and not b for t, b in zip(ch, before)):
+    if not any(KICK_FROM <= t < RELIGHT and not b for t, b in zip(ch, before)):
         return None
-    return [max(round(t * KICK_FACTOR), RELIGHT) if HOLD_MIN <= t < RELIGHT else t for t in ch], ib
+    return [max(round(t * KICK_FACTOR), KICK_LEVEL) if KICK_FROM <= t < RELIGHT else t for t in ch], ib
 
 
 # --------------------------------------------------------------------------- transitions

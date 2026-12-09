@@ -38,7 +38,7 @@ def test_kick_from_dark_into_moonlight_red():
     cal = CALS["KD00000002"]  # Left: row 509, relights at 550
     target = color.moonlight("red", 0, cal)
     kick = color.kick_frame(None, target)
-    assert kick is not None and kick[0][11] == color.RELIGHT and kick[1] == target[1]
+    assert kick is not None and kick[0][11] == color.KICK_LEVEL and kick[1] == target[1]
     # from a blue color (channel 12 dark): the bug that left the Left lamp dark on 2026-12-06
     lit = color.lit_after(None, color.named_color("Deep Ocean Blue", 1, cal)[0])
     assert color.kick_frame(lit, target) is not None
@@ -69,6 +69,20 @@ def test_a_slow_ramp_into_moonlight_kicks_once():
             lit = color.lit_after(lit, k[0])
         lit = color.lit_after(lit, frame[0])
     assert kicks == 1 and lit[11]
+
+
+@pytest.mark.parametrize("serial", CALS)
+def test_a_ramp_kicks_clear_of_the_hold_edge(serial):
+    """2026-12-08: the kick at 490 (the hold edge) didn't keep Moonlight Red lit. Kick from KICK_FROM, high enough."""
+    cal = CALS[serial]
+    start, end = color.named_color("Deep Ocean Blue", 1, cal), color.moonlight("red", 0, cal)
+    lit = color.lit_after(None, start[0])
+    for frame in color.blend_frames(start, end, 2000):
+        if (k := color.kick_frame(lit, frame)) is not None:
+            assert frame[0][11] >= color.KICK_FROM and k[0][11] >= color.KICK_LEVEL > 550
+            return
+        lit = color.lit_after(lit, frame[0])
+    pytest.fail("no kick")
 
 
 def test_dropping_below_the_floor_counts_as_dark():

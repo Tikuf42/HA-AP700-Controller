@@ -356,25 +356,31 @@ class ScheduleRunner:
                     frame, power = sch.mix(start, want.frame, f), True
             else:
                 lamp.catchup = None
-            key = (tuple(frame[0]), frame[1], power)
+            # Arrived at moonlight (not mid-ramp or catch-up): kick once regardless, so a channel that went dark
+            # during the ramp still lights. `settle` is part of the key, so arriving sends once even when the
+            # ramp's last frame already equals the moonlight frame.
+            settle = power and lamp.catchup is None and not seg.ramping and bool(
+                (seg.next if seg.fraction >= 1.0 else seg.prev).moon_kind)
+            key = (tuple(frame[0]), frame[1], power, settle)
             if key == lamp.sent:
                 continue
             lamp.busy = True
             self.entry.async_create_background_task(
-                self.hass, self._send(lamp, frame, power, key, self._color_hint(lamp, seg, moon)),
+                self.hass, self._send(lamp, frame, power, key, self._color_hint(lamp, seg, moon), settle),
                 f"{DOMAIN} schedule {lamp.serial}")
         if changed:
             self._save()
         self._notify()
         self._schedule_next(now, seg)
 
-    async def _send(self, lamp: Lamp, frame: colormodel.Frame, power: bool, key: tuple, hint) -> None:
+    async def _send(self, lamp: Lamp, frame: colormodel.Frame, power: bool, key: tuple, hint,
+                    settle: bool = False) -> None:
         c = lamp.coordinator
         try:
             # Expect the new frame before it goes out, so a poll during the write matches the old or the new one.
             lamp.watch.previous = lamp.expect
             lamp.expect = sch.Expect(power, frame[1] if power else 0)
-            if await c.async_show_frame(frame, power, hint):
+            if await c.async_show_frame(frame, power, hint, settle):
                 lamp.sent = key
         except AP700Error as err:
             _LOGGER.debug("%s: schedule step not confirmed by %s: %s", self.entry.title, lamp.serial, err)
