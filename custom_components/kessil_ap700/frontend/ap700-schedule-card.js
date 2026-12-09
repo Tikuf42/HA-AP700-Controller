@@ -551,12 +551,13 @@ class Ap700ScheduleCard extends HTMLElement {
     const nowCol = sn.level > 0.05 ? sn.color : sn.glow > 0.01 ? sn.mc : '#8892c8';
     const nowLbl = (this._draft ? 'draft ' : '') + (sn.level > 0.05 ? `${sn.level < 10 ? sn.level.toFixed(1) : Math.round(sn.level)}%` : sn.glow > 0.01 ? 'moon' : 'off');
     const pillW = this._draft ? 72 : 50;
-    // moonlight ribbon: runs of the night where moonlight shows
+    // moonlight ribbon: runs of the night where moonlight shows. Moonlight is on from the moon point's time until
+    // the ramp out of it to a colour starts (not while a colour is still fading into or out of it).
     let ribbon = '', run = null, best = null;
     samples.forEach((s, i) => {
-      const lit = s.glow > 0.01 && s.level < 0.6;
+      const lit = s.glow > 0.01 && (s.s.f <= 0 || !ascIsColor(s.s.b.target)) && (s.s.f >= 1 || !ascIsColor(s.s.a.target));
       if (lit && !run) run = { a: s.m, mc: s.mc };
-      if (run && (!lit || i === samples.length - 1)) { run.b = s.m; if (!best || run.b - run.a > best.b - best.a) best = run; ribbon += `<line x1="${this._x(g, run.a)}" x2="${this._x(g, run.b)}" y1="${base - 3}" y2="${base - 3}" class="rib"/>`; run = null; }
+      if (run && (!lit || i === samples.length - 1)) { run.b = lit ? s.m : samples[i - 1].m; if (!best || run.b - run.a > best.b - best.a) best = run; ribbon += `<line x1="${this._x(g, run.a)}" x2="${this._x(g, run.b)}" y1="${base - 3}" y2="${base - 3}" class="rib"/>`; run = null; }
     });
     if (best && best.b - best.a > 120) {
       const mp = pts.find((p) => ascIsMoon(p.target));
@@ -605,7 +606,7 @@ class Ap700ScheduleCard extends HTMLElement {
         <linearGradient id="gc" x1="${L}" x2="${L + pw}" y1="0" y2="0" gradientUnits="userSpaceOnUse">${stops}</linearGradient>
         <linearGradient id="gm" x1="${L}" x2="${L + pw}" y1="0" y2="0" gradientUnits="userSpaceOnUse">${mstops}</linearGradient>
         <linearGradient id="gmr" x1="${L}" x2="${L + pw}" y1="0" y2="0" gradientUnits="userSpaceOnUse">${samples.filter((_, i) => i % 2 === 0).map((s) => `<stop offset="${(s.m / 1440).toFixed(4)}" stop-color="${s.mc}" stop-opacity="${Math.min(1, 0.35 + s.glow).toFixed(2)}"/>`).join('')}</linearGradient>
-        <linearGradient id="gd"x1="${L}" x2="${L + pw}" y1="0" y2="0" gradientUnits="userSpaceOnUse">${dark}</linearGradient>
+        <linearGradient id="gd" x1="${L}" x2="${L + pw}" y1="0" y2="0" gradientUnits="userSpaceOnUse">${dark}</linearGradient>
         <linearGradient id="fadev" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".55" stop-color="#fff" stop-opacity=".45"/><stop offset="1" stop-color="#fff" stop-opacity=".06"/></linearGradient>
         <mask id="mv"><rect x="0" y="${T}" width="${W}" height="${ph}" fill="url(#fadev)"/></mask>
         <mask id="md"><rect x="0" y="0" width="${W}" height="${H}" fill="url(#gd)"/></mask>
