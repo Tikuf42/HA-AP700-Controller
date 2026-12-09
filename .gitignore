@@ -58,3 +58,4 @@ analysis/
 
 # Your own lamp addresses for the dev tools (see tools/lamps.py)
 tools/lamps.local.json
+.claude/worktrees/
