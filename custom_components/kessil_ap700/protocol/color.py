@@ -266,7 +266,9 @@ RELIGHT = 560  # from here a dark channel lights (measured 540 / 550, plus margi
 # followed by a slow ramp left Moonlight Red dark on 2026-12-08. The app's rows start at 499, so 495 still kicks
 # every moonlight row, and the kick itself goes to at least KICK_LEVEL (clear of the 540/550 relight point).
 KICK_FROM = 495
-KICK_LEVEL = 650
+# 2026-12-09: a 650 kick still left the lamps dark at night. Red 1 % (907) is the level seen to relight and hold
+# (2026-12-06), so kick to that.
+KICK_LEVEL = 907
 KICK_FACTOR = 1.1
 KICK_SECONDS = 2.0
 
@@ -276,6 +278,19 @@ def moonlight(kind: str, level: float, cal: Calibration) -> tuple[list[int], int
     ch, ib = ios_moonlight(kind, cal)
     f = 1.0 + (MOON_MAX - 1.0) * min(max(float(level), 0.0), 100.0) / 100.0
     return [round(v * f) if v > 1 else v for v in ch], ib
+
+
+MOON_ENTRY_BLUE = 1.3  # Moon Blue's channels x this: the "1 % blue" a ramp into blue moonlight passes through
+
+
+def moon_entry(kind: str, cal: Calibration) -> tuple[list[int], int]:
+    """The frame a ramp into moonlight goes through before settling to the moonlight level: the moonlight's own
+    color at about 1 % (Red 1 % = channel 12 at 907 for Moon Red), so its LEDs are lit well before the color they
+    replace fades out, and the settle down to moonlight stays above the hold floor."""
+    if kind == "red":
+        return named_color("Red", 1, cal)
+    ch, _ = ios_moonlight(kind, cal)
+    return [round(v * MOON_ENTRY_BLUE) if v > 1 else v for v in ch], 1
 
 
 def lit_after(lit: list[bool] | None, channels: list[int]) -> list[bool]:

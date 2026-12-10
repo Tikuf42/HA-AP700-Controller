@@ -212,3 +212,23 @@ def test_ramp_fraction_is_real_time_across_dst():
                       sch.Point(time(12), "Deep Ocean Blue", 1, fade=0)])
     seg = s.segment(datetime(2026, 3, 8, 3, 30, tzinfo=tz))
     assert abs(seg.fraction - 0.5) < 1e-9
+
+
+def test_ramp_into_moonlight_never_goes_dark():
+    """2026-12-09: the straight blend from Deep Ocean Blue into Moonlight Red left the tank dark for ~50 min."""
+    sc = Schedule([Point(time(9), "Deep Ocean Blue", 1), Point(time(18), "Deep Ocean Blue", 1),
+                   Point(time(19, 45), "Moonlight Red", 5)])
+    entry, row = color.moon_entry("red", CAL), color.moonlight("red", 5 * 0.15, CAL)
+    lit, t, dark = None, at(18), []
+    while t <= at(19, 45):
+        frame = sch.desired(sc.segment(t), CAL, moon=0.15).frame
+        if (k := color.kick_frame(lit, frame)) is not None:
+            lit = color.lit_after(lit, k[0])
+        lit = color.lit_after(lit, frame[0])
+        if not any(lit):
+            dark.append(t.strftime("%H:%M:%S"))
+        t += timedelta(seconds=15)
+    assert not dark, dark[:3]
+    assert sch.desired(sc.segment(at(19, 44)), CAL, moon=0.15).frame == entry  # at Red 1 % a minute before
+    assert sch.desired(sc.segment(at(19, 45)), CAL, moon=0.15).frame == row  # then settled at the moonlight level
+    assert lit[11]

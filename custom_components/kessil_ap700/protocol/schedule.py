@@ -175,6 +175,9 @@ def blend_label(s: Segment, moon: float = 1.0) -> tuple[str, float]:
 
 # --------------------------------------------------------------------------- what to send
 
+MOON_SETTLE_SECONDS = 60  # the end of a ramp into moonlight: from the ~1 % entry color down to the moonlight level
+
+
 @dataclass(frozen=True)
 class Desired:
     frame: color.Frame
@@ -209,6 +212,16 @@ def desired(s: Segment, cal: color.Calibration, moon: float = 1.0) -> Desired:
         lvl = _point_level(a, moon) + (_point_level(b, moon) - _point_level(a, moon)) * f
         return Desired(point_frame(a, cal, moon, level=lvl), power=True)
     fa, fb = point_frame(a, cal, moon), point_frame(b, cal, moon)
+    if b.moon_kind and not a.moon_kind:
+        # Into moonlight: a straight blend leaves the moonlight channels below the LEDs' turn-on level until the
+        # last minute, long after the old color has faded out (dark tank, 2026-12-09). So blend to the moonlight's
+        # own color at ~1 % (lit from about half way, the kick helps), then settle down to the moonlight level.
+        entry = color.moon_entry(b.moon_kind, cal)
+        total = (s.next_at.astimezone(timezone.utc) - s.ramp_start.astimezone(timezone.utc)).total_seconds()
+        k = 1.0 - min(MOON_SETTLE_SECONDS, total / 2) / total if total > 0 else 0.0
+        if f < k:
+            return Desired(mix(fa, entry, f / k), power=True)
+        return Desired(mix(entry, fb, (f - k) / (1.0 - k)), power=True)
     ch = [round(x + (y - x) * f) for x, y in zip(fa[0], fb[0])]
     return Desired((ch, round(fa[1] + (fb[1] - fa[1]) * f)), power=True)
 
