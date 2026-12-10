@@ -146,6 +146,10 @@ These were watched by eye on Right (KD00000001), with Left at normal moonlight a
     Moon Red row leaves channel 12 under its turn-on level until the last minute, while the blue is gone ~50 min
     earlier. A ramp into moonlight now blends to the moonlight's color at ~1 % (Red 1 % = 907; Moon Blue x 1.3),
     then settles to the moonlight level over the last 60 s. The kick level is now 907, as seen on 2026-12-06.
+  - **2026-12-10:** the same dead zone in the morning. A straight blend from Moon Red into the sunrise left the
+    blue channels under their turn-on level, and the kick at 495 only flashed blue: 495 doesn't hold a blue
+    channel. A ramp out of moonlight now crossfades to the color at 1 % within the first 60 s (the app's dimmest,
+    which lights), then ramps up from there. Blue hold floors are unmeasured.
 - **Moon Blue** (channels 5 and 11 at 576 / 597 on Right) lights straight from dark. Only Moon Red needs the kick.
 - 0x0F with `07 2A 63` was echoed as `b2 b2 a7`, and status bytes 14–16 then read `178 178 167`. A following `00 00 00` did not change them. Meaning still unknown.
 - **There's hysteresis: once dark, 499 does not relight it.** Neither does a power off/on followed by 499.

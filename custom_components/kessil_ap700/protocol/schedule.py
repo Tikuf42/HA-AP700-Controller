@@ -212,6 +212,17 @@ def desired(s: Segment, cal: color.Calibration, moon: float = 1.0) -> Desired:
         lvl = _point_level(a, moon) + (_point_level(b, moon) - _point_level(a, moon)) * f
         return Desired(point_frame(a, cal, moon, level=lvl), power=True)
     fa, fb = point_frame(a, cal, moon), point_frame(b, cal, moon)
+    if a.moon_kind and not b.moon_kind and not b.is_off:
+        # Out of moonlight into a color: a straight blend creeps the color's channels up from 0 through the LEDs'
+        # dead zone, so the tank sits dark for most of the ramp and a kick there only flashes (2026-12-10). So go
+        # to the color at 1 % (the app's dimmest, which lights) within the first minute, then ramp up from there.
+        total = (s.next_at.astimezone(timezone.utc) - s.ramp_start.astimezone(timezone.utc)).total_seconds()
+        k = min(MOON_SETTLE_SECONDS, total / 2) / total if total > 0 else 1.0
+        entry = point_frame(b, cal, moon, level=1)
+        if f < k:
+            return Desired(mix(fa, entry, f / k), power=True)
+        lvl = 1.0 + (_point_level(b, moon) - 1.0) * (f - k) / (1.0 - k)
+        return Desired(point_frame(b, cal, moon, level=lvl), power=True)
     if b.moon_kind and not a.moon_kind:
         # Into moonlight: a straight blend leaves the moonlight channels below the LEDs' turn-on level until the
         # last minute, long after the old color has faded out (dark tank, 2026-12-09). So blend to the moonlight's

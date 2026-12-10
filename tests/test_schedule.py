@@ -232,3 +232,25 @@ def test_ramp_into_moonlight_never_goes_dark():
     assert sch.desired(sc.segment(at(19, 44)), CAL, moon=0.15).frame == entry  # at Red 1 % a minute before
     assert sch.desired(sc.segment(at(19, 45)), CAL, moon=0.15).frame == row  # then settled at the moonlight level
     assert lit[11]
+
+
+def test_ramp_out_of_moonlight_lights_the_color_first():
+    """2026-12-10: the straight blend from Moonlight Red into the sunrise kept the blue in the dead zone (dark tank,
+    and the kick at 495 only flashed). Now: the color at 1 % within the first minute, then up from there."""
+    sc = Schedule([Point(time(9), "Deep Ocean Blue", 5, fade=30), Point(time(19, 45), "Moonlight Red", 5)])
+    assert sch.desired(sc.segment(at(8, 31)), CAL, moon=0.15).frame == color.named_color("Deep Ocean Blue", 1, CAL)
+    lvl = 1 + 4 * (15 * 60 - 60) / (30 * 60 - 60)
+    assert sch.desired(sc.segment(at(8, 45)), CAL, moon=0.15).frame == color.named_color("Deep Ocean Blue", lvl, CAL)
+    assert sch.desired(sc.segment(at(9)), CAL, moon=0.15).frame == color.named_color("Deep Ocean Blue", 5, CAL)
+    row = color.moonlight("red", 0.75, CAL)
+    lit = color.lit_after(color.lit_after(None, color.kick_frame(None, row)[0]), row[0])
+    t, dark = at(8, 30), []
+    while t <= at(9):
+        frame = sch.desired(sc.segment(t), CAL, moon=0.15).frame
+        if (k := color.kick_frame(lit, frame)) is not None:
+            lit = color.lit_after(lit, k[0])
+        lit = color.lit_after(lit, frame[0])
+        if not any(lit) and t > at(8, 31):
+            dark.append(t.strftime("%H:%M:%S"))
+        t += timedelta(seconds=5)
+    assert not dark, dark[:3]
