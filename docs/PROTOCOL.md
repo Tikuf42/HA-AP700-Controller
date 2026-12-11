@@ -150,6 +150,11 @@ These were watched by eye on Right (KD00000001), with Left at normal moonlight a
     blue channels under their turn-on level, and the kick at 495 only flashed blue: 495 doesn't hold a blue
     channel. A ramp out of moonlight now crossfades to the color at 1 % within the first 60 s (the app's dimmest,
     which lights), then ramps up from there. Blue hold floors are unmeasured.
+  - **2026-12-11:** the first morning back from off (bedtime) looked like brightness shifting around: a 60 s
+    fade in from dark plus the 60 s crossfade crawled every channel through the dead zone, and each channel
+    reaching 495 got its own 2 s kick to 907. Now: a lamp that is off comes straight back at the schedule's
+    frame; leaving moonlight switches straight to the color at 1 %; the kick only runs when arriving at steady
+    moonlight (or a moonlight pick in HA), never on a step partway through a fade.
 - **Moon Blue** (channels 5 and 11 at 576 / 597 on Right) lights straight from dark. Only Moon Red needs the kick.
 - 0x0F with `07 2A 63` was echoed as `b2 b2 a7`, and status bytes 14–16 then read `178 178 167`. A following `00 00 00` did not change them. Meaning still unknown.
 - **There's hysteresis: once dark, 499 does not relight it.** Neither does a power off/on followed by 499.

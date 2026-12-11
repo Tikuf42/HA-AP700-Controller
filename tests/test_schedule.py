@@ -221,9 +221,7 @@ def test_ramp_into_moonlight_never_goes_dark():
     entry, row = color.moon_entry("red", CAL), color.moonlight("red", 5 * 0.15, CAL)
     lit, t, dark = None, at(18), []
     while t <= at(19, 45):
-        frame = sch.desired(sc.segment(t), CAL, moon=0.15).frame
-        if (k := color.kick_frame(lit, frame)) is not None:
-            lit = color.lit_after(lit, k[0])
+        frame = sch.desired(sc.segment(t), CAL, moon=0.15).frame  # no kicks mid-ramp (2026-12-11)
         lit = color.lit_after(lit, frame[0])
         if not any(lit):
             dark.append(t.strftime("%H:%M:%S"))
@@ -235,22 +233,21 @@ def test_ramp_into_moonlight_never_goes_dark():
 
 
 def test_ramp_out_of_moonlight_lights_the_color_first():
-    """2026-12-10: the straight blend from Moonlight Red into the sunrise kept the blue in the dead zone (dark tank,
-    and the kick at 495 only flashed). Now: the color at 1 % within the first minute, then up from there."""
+    """2026-12-10/11: the straight blend (dark tank) and then a crossfade (channels popping on one by one) out of
+    Moonlight Red into the sunrise. Now: straight to the color at 1 % as the ramp starts, then up from there."""
     sc = Schedule([Point(time(9), "Deep Ocean Blue", 5, fade=30), Point(time(19, 45), "Moonlight Red", 5)])
-    assert sch.desired(sc.segment(at(8, 31)), CAL, moon=0.15).frame == color.named_color("Deep Ocean Blue", 1, CAL)
-    lvl = 1 + 4 * (15 * 60 - 60) / (30 * 60 - 60)
-    assert sch.desired(sc.segment(at(8, 45)), CAL, moon=0.15).frame == color.named_color("Deep Ocean Blue", lvl, CAL)
+    assert sch.desired(sc.segment(at(8, 30)), CAL, moon=0.15).frame == color.moonlight("red", 0.75, CAL)
+    first = sch.desired(sc.segment(at(8, 30) + timedelta(seconds=1)), CAL, moon=0.15).frame
+    assert all(v == 0 or v >= color.RELIGHT for v in first[0])  # every channel already lit, none in the dead zone
+    assert sch.desired(sc.segment(at(8, 45)), CAL, moon=0.15).frame == color.named_color("Deep Ocean Blue", 3, CAL)
     assert sch.desired(sc.segment(at(9)), CAL, moon=0.15).frame == color.named_color("Deep Ocean Blue", 5, CAL)
     row = color.moonlight("red", 0.75, CAL)
     lit = color.lit_after(color.lit_after(None, color.kick_frame(None, row)[0]), row[0])
     t, dark = at(8, 30), []
     while t <= at(9):
-        frame = sch.desired(sc.segment(t), CAL, moon=0.15).frame
-        if (k := color.kick_frame(lit, frame)) is not None:
-            lit = color.lit_after(lit, k[0])
+        frame = sch.desired(sc.segment(t), CAL, moon=0.15).frame  # no kicks mid-ramp
         lit = color.lit_after(lit, frame[0])
-        if not any(lit) and t > at(8, 31):
+        if not any(lit) and t > at(8, 30):
             dark.append(t.strftime("%H:%M:%S"))
         t += timedelta(seconds=5)
     assert not dark, dark[:3]

@@ -125,11 +125,13 @@ class AP700Coordinator(DataUpdateCoordinator[AP700State]):
         self.shown = (list(frame[0]), frame[1])
         self._lit = colormodel.lit_after(self._lit, list(frame[0]))
 
-    async def _show(self, frame: colormodel.Frame, seq: int | None = None) -> bool:
-        """Send a frame, kicking dark channels first if they'd stay dark at it (moonlight). With `seq`, returns
+    async def _show(self, frame: colormodel.Frame, seq: int | None = None, kick: bool = False) -> bool:
+        """Send a frame. With `kick` (a moonlight frame that has to light), dark channels the frame would leave dark
+        are kicked first. Never for steps partway through a fade: a channel passing through the LEDs' dead zone
+        lights by itself once it's past it, and a kick there is only a flash (2026-12-11). With `seq`, returns
         False without sending if an HA command came in during the kick."""
-        if self.moon_kick and (kick := colormodel.kick_frame(self._lit, frame)) is not None:
-            await self._set_frame(kick)
+        if kick and self.moon_kick and (k := colormodel.kick_frame(self._lit, frame)) is not None:
+            await self._set_frame(k)
             await asyncio.sleep(colormodel.KICK_SECONDS)
         if seq is not None and seq != self._override_seq:
             return False
@@ -161,7 +163,8 @@ class AP700Coordinator(DataUpdateCoordinator[AP700State]):
                     for i in range(1, n + 1)]
         return colormodel.blend_frames(start, target, n)
 
-    def _run_frames(self, frames: list[colormodel.Frame], duration: float, power_off: bool = False) -> None:
+    def _run_frames(self, frames: list[colormodel.Frame], duration: float, power_off: bool = False,
+                    kick_last: bool = False) -> None:
         """Send the frames evenly over `duration` in the background. A new command cancels it."""
         interval = duration / len(frames)
 
@@ -171,7 +174,7 @@ class AP700Coordinator(DataUpdateCoordinator[AP700State]):
             try:
                 for i, frame in enumerate(frames):
                     await asyncio.sleep(max(0.0, t0 + i * interval - loop.time()))
-                    await self._show(frame)  # a step into moonlight may need its kick (once)
+                    await self._show(frame, kick=kick_last and i == len(frames) - 1)  # moonlight's end: kick
                 if power_off:
                     await self._power(False)
                     self.faded_off = True
@@ -234,7 +237,7 @@ class AP700Coordinator(DataUpdateCoordinator[AP700State]):
             await self._power(True)
             if stale():
                 return False
-        if not await self._show(frame, seq):
+        if not await self._show(frame, seq, kick=settle):
             return False  # someone changed the lamp during the kick: leave their change alone
         if stale():
             return False
@@ -276,12 +279,12 @@ class AP700Coordinator(DataUpdateCoordinator[AP700State]):
             self.color = new
             await self._set_frame(frames[0])
             if len(frames) > 1:
-                self._run_frames(frames[1:], transition * (len(frames) - 1) / len(frames))
+                self._run_frames(frames[1:], transition * (len(frames) - 1) / len(frames), kick_last=new.is_moonlight)
             await self.async_refresh()
             return
 
         frame = new.frame(self.calibration)
-        await self._show(frame)
+        await self._show(frame, kick=new.is_moonlight)
         if self.data and self.data.mode in PRESET_MODES and not power_on:
             # An effect was running. If the color didn't end it, stop the effect and send the color again.
             if (await self.client.get_status()).raw[1] != MODE_MANUAL:

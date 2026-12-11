@@ -248,10 +248,10 @@ class ScheduleRunner:
         if c is None or self.resume_fade <= 0:
             lamp.catchup = None
             return
-        if c.data is not None and not c.data.power:
-            start: colormodel.Frame | None = (list(colormodel.ALL_ONES), 0)
-        else:
-            start = c.frame_now()  # None while the lamp's program or an effect shows: snap instead
+        # A lamp that is off comes straight back at the schedule's frame: a fade in from dark crawls every channel
+        # through the LEDs' dead zone, so they pop on one by one (2026-12-11). Also None while the lamp's program
+        # or an effect shows: snap instead.
+        start = None if c.data is not None and not c.data.power else c.frame_now()
         lamp.catchup = (start, dt_util.now(), self.resume_fade) if start is not None else None
 
     def _resume(self, lamp: Lamp, fire: bool = True) -> None:
