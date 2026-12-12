@@ -141,7 +141,6 @@ class Ap700ScheduleCard extends HTMLElement {
       moon: c.moon_entity || (pre && `sensor.${pre}_moonlight_tonight`) || '',
       resume: c.resume_entity || (pre && `button.${pre}_resume`) || '',
       lights: c.lights || null,
-      old_automation: c.old_automation || null,  // optional: an older automation that would fight the schedule
     };
     this._resolved = false;
     if (this._hass) this._resolve(this._hass);
@@ -203,7 +202,7 @@ class Ap700ScheduleCard extends HTMLElement {
 
   _stateKey() {
     const c = this._cfg, h = this._hass; if (!h) return '';
-    const ids = [c.switch, c.status, c.next, c.moon, c.old_automation, ...(c.lights || []).flatMap((l) => [l.entity, l.mode])];
+    const ids = [c.switch, c.status, c.next, c.moon, ...(c.lights || []).flatMap((l) => [l.entity, l.mode])];
     return ids.map((i) => { const s = h.states[i]; return s ? s.state + JSON.stringify(s.attributes) : '-'; }).join('|');
   }
 
@@ -379,7 +378,6 @@ class Ap700ScheduleCard extends HTMLElement {
     const smp = valid ? ascSample(live, nowM, this._settings && this._dSettings ? this._liveMoon() : moon) : null;
     const sel = pts.find((p) => p.k === this._sel) || null;
     const bad = valid ? ascValidate(pts) : null;
-    const old = c.old_automation ? this._st(c.old_automation) : null;
 
     const statusTxt = {
       running: 'Running', paused: 'Paused', partly_paused: 'Partly paused', waiting: 'Waiting for lamps', off: 'Schedule off',
@@ -423,14 +421,11 @@ class Ap700ScheduleCard extends HTMLElement {
             : `Next <b>${ascEsc(lab)}</b> at ${ascFmt(s.b.min)} · in ${left}`;
     }
 
-    const conflict = old && old.state === 'on' && on;
     const ro = this._mode !== 'edit';
     const n = this._changes();
 
     const html = `
   ${this._heroHtml(smp, nowName, nowLvl, nextTxt, statusTxt, statusSub, pillCls, on, sState, narrow)}
-  ${conflict ? `<div class="banner warn"><ha-icon icon="mdi:alert-outline"></ha-icon><div><b>Two schedules are running.</b> ${narrow ? 'The old light automation will pause this one.' : `The old Jinja automation (<code>${ascEsc(c.old_automation)}</code>) is still on. At its next point it sends <code>light.turn_on</code>, which this schedule treats as a manual change and pauses itself.`}</div>
-    <button class="btn ${this._confirm === 'old' ? 'danger' : ''}" data-act="old-off">${this._confirm === 'old' ? 'Tap again to turn it off' : 'Turn off old automation'}</button></div>` : ''}
   ${this._mode === 'loading' ? '<div class="pad mute">Reading the schedule…</div>' : ''}
   ${this._mode === 'error' ? `<div class="banner bad"><ha-icon icon="mdi:alert-circle-outline"></ha-icon><div>${ascEsc(this._err)}</div><button class="btn" data-act="reload">Retry</button></div>` : ''}
   ${valid ? `<div class="chart" id="chart">${this._chartSvg(pts, moon, nowM, sel, status, sState)}</div>` : ''}
@@ -802,14 +797,11 @@ class Ap700ScheduleCard extends HTMLElement {
 
   _act(a) {
     const c = this._cfg;
-    if (a !== 'delete' && a !== 'old-off') this._confirm = null;
+    if (a !== 'delete') this._confirm = null;
     switch (a) {
       case 'toggle': this._call('switch', 'toggle', { entity_id: c.switch }); return;
       case 'resume': this._call('button', 'press', { entity_id: c.resume }); this._toast = 'Resuming: the lamps fade back to the schedule.'; setTimeout(() => { this._toast = ''; this._render(); }, 4000); break;
       case 'reload': this._mode = 'loading'; this._load(); break;
-      case 'old-off':
-        if (this._confirm !== 'old') { this._confirm = 'old'; break; }
-        this._confirm = null; this._call('automation', 'turn_off', { entity_id: c.old_automation, stop_actions: true }); break;
       case 'save': this._save(); return;
       case 'discard': this._draft = null; this._dSettings = null; this._undo = []; this._err = ''; if (this._stale) { this._stale = false; this._load(true); } break;
       case 'undo': { const u = this._undo.pop(); if (u) { this._draft = u[0]; this._dSettings = u[1]; } this._err = ''; break; }

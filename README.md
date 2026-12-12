@@ -86,8 +86,7 @@ type: custom:ap700-schedule-card
 ```
 
 It finds the schedule and its lamps itself. Optional: `entry_id` (with several schedules), `title`, `lights`
-(`[{entity, name, mode}]`), `old_automation` (an older automation that would fight the schedule: the card offers
-to turn it off).
+(`[{entity, name, mode}]`).
 
 ## Roadmap
 1. ~~Protocol library, color model, transport~~
